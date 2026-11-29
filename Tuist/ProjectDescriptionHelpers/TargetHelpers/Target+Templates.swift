@@ -414,9 +414,16 @@ extension Target {
             "App/Sources/**/*.xib",
         ]
         
+        // CI can omit this unrelated extension while compiling the main app. The production project
+        // keeps the notification service extension as a normal app dependency.
+        let notificationExtensionDependencies: [TargetDependency] =
+            ProcessInfo.processInfo.environment["OLVID_CI_SKIP_NOTIFICATION_SERVICE_EXTENSION"] == "1"
+            ? []
+            : [.target(notificationExtension)]
+
         let internalDependencies: [TargetDependency] = [
             .target(shareExtension),
-            .target(notificationExtension),
+        ] + notificationExtensionDependencies + [
             .target(intentsExtension),
             .Olvid.App.obvAppCoreConstants,
             .Olvid.App.ObvAppInbox.types,
