@@ -24,10 +24,10 @@ jobs:
         with:
           lfs: true
 
-      - name: Select Xcode 16.4
+      - name: Select Xcode 26.2
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '16.4'
+          xcode-version: '26.2'
 
       - name: Show build environment
         run: |
@@ -43,6 +43,8 @@ jobs:
           tuist version
 
       - name: Generate Xcode workspace
+        env:
+          OLVID_CI_SKIP_NOTIFICATION_SERVICE_EXTENSION: '1'
         run: tuist generate --no-open
 
       - name: Build Olvid for iOS Simulator
