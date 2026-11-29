@@ -53,6 +53,8 @@ final class NewSingleDiscussionViewController: UIViewController, NSFetchedResult
     static let sectionHeaderElementKind = UICollectionView.elementKindSectionHeader
     private let discussion: PersistedDiscussion
     private var collectionView: DiscussionCollectionView!
+    private let wallpaperBackgroundView = UIView()
+    private let wallpaperImageView = UIImageView()
     private var dataSource: UICollectionViewDiffableDataSource<Int, NSManagedObjectID>!
     private var frc: NSFetchedResultsController<PersistedMessage>!
     private var currentContentHeight = CGFloat(0)
@@ -472,6 +474,7 @@ final class NewSingleDiscussionViewController: UIViewController, NSFetchedResult
         delegate?.discussionViewWillAppear(self)
         
         registerForNotification()
+        updateDiscussionWallpaper()
 
         // This constraint was *not* set in viewDidLoad. We want to reset it every time the main view will appear
         // Otherwise, it seems that the constraint "disappears" each time another VC is presented over this one.
@@ -859,11 +862,33 @@ extension NewSingleDiscussionViewController {
     }
     
     
+    private func updateDiscussionWallpaper() {
+        guard let discussionIdentifier = try? discussion.discussionIdentifier else { return }
+        let wallpaperData = DiscussionWallpaperStore.loadData(for: discussionIdentifier)
+        wallpaperImageView.image = wallpaperData.flatMap { UIImage(data: $0) }
+        wallpaperImageView.isHidden = wallpaperImageView.image == nil
+    }
+
+
     private func configureHierarchy() {
         
         collectionView = DiscussionCollectionView(frame: view.bounds, collectionViewLayout: createLayout())
         collectionView.translatesAutoresizingMaskIntoConstraints = false
-        collectionView.backgroundColor = AppTheme.shared.colorScheme.discussionScreenBackground
+        collectionView.backgroundColor = .clear
+        wallpaperBackgroundView.backgroundColor = AppTheme.shared.colorScheme.discussionScreenBackground
+        wallpaperImageView.translatesAutoresizingMaskIntoConstraints = false
+        wallpaperImageView.contentMode = .scaleAspectFill
+        wallpaperImageView.clipsToBounds = true
+        wallpaperImageView.alpha = 0.30
+        wallpaperImageView.isHidden = true
+        wallpaperBackgroundView.addSubview(wallpaperImageView)
+        NSLayoutConstraint.activate([
+            wallpaperImageView.topAnchor.constraint(equalTo: wallpaperBackgroundView.topAnchor),
+            wallpaperImageView.leadingAnchor.constraint(equalTo: wallpaperBackgroundView.leadingAnchor),
+            wallpaperImageView.trailingAnchor.constraint(equalTo: wallpaperBackgroundView.trailingAnchor),
+            wallpaperImageView.bottomAnchor.constraint(equalTo: wallpaperBackgroundView.bottomAnchor),
+        ])
+        collectionView.backgroundView = wallpaperBackgroundView
         view.addSubview(collectionView)
         collectionView.delaysContentTouches = false
         collectionView.delegate = self
