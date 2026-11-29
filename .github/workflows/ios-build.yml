@@ -38,6 +38,7 @@ jobs:
       - name: Install pinned Tuist
         run: |
           brew tap tuist/tuist
+          brew trust tuist/tuist
           brew install --formula tuist@4.175.0
           tuist version
 
