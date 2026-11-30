@@ -66,13 +66,11 @@ let appTests: Target = .makeAppUnitTestsTarget(
 private let swiftUIIntrospectURL: String = "https://github.com/siteline/swiftui-introspect"
                                                 
 
-// CI can omit notification-service-extension targets entirely when checking the main app.
 let projectTargets: [Target] = [
     shareExtensionForProduction,
     shareExtensionForDevelopment,
-] + (ProcessInfo.processInfo.environment["TUIST_CI_SKIP_NOTIFICATION_SERVICE_EXTENSION"] == "1"
-     ? []
-     : [notificationExtensionForProduction, notificationExtensionForDevelopment]) + [
+    notificationExtensionForProduction,
+    notificationExtensionForDevelopment,
     intentsExtensionForProduction,
     intentsExtensionForDevelopment,
     appForProduction,
