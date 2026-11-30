@@ -65,20 +65,24 @@ let appTests: Target = .makeAppUnitTestsTarget(
 private let swiftUIIntrospectURL: String = "https://github.com/siteline/swiftui-introspect"
                                                 
 
+// CI can omit notification-service-extension targets entirely when checking the main app.
+let projectTargets: [Target] = [
+    shareExtensionForProduction,
+    shareExtensionForDevelopment,
+] + (ProcessInfo.processInfo.environment["OLVID_CI_SKIP_NOTIFICATION_SERVICE_EXTENSION"] == "1"
+     ? []
+     : [notificationExtensionForProduction, notificationExtensionForDevelopment]) + [
+    intentsExtensionForProduction,
+    intentsExtensionForDevelopment,
+    appForProduction,
+    appForDevelopment,
+    appTests,
+]
+
 let project = Project.createProjectForApp(name: "ObvMessenger",
                                           packages: [
                                             .remote(url: "https://github.com/openid/AppAuth-iOS", requirement: .exact(.init(2, 0, 0))),
                                             //.remote(url: swiftUIIntrospectURL, requirement: .exact(.init(26, 0, 1))),
                                             .remote(url: swiftUIIntrospectURL, requirement: .exact(.init(27, 0, 0, prereleaseIdentifiers: ["beta", "3"])))
                                           ],
-                                          targets: [
-                                            shareExtensionForProduction,
-                                            shareExtensionForDevelopment,
-                                            notificationExtensionForProduction,
-                                            notificationExtensionForDevelopment,
-                                            intentsExtensionForProduction,
-                                            intentsExtensionForDevelopment,
-                                            appForProduction,
-                                            appForDevelopment,
-                                            appTests,
-                                          ])
+                                          targets: projectTargets)
