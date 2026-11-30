@@ -70,7 +70,7 @@ private let swiftUIIntrospectURL: String = "https://github.com/siteline/swiftui-
 let projectTargets: [Target] = [
     shareExtensionForProduction,
     shareExtensionForDevelopment,
-] + (ProcessInfo.processInfo.environment["OLVID_CI_SKIP_NOTIFICATION_SERVICE_EXTENSION"] == "1"
+] + (ProcessInfo.processInfo.environment["TUIST_CI_SKIP_NOTIFICATION_SERVICE_EXTENSION"] == "1"
      ? []
      : [notificationExtensionForProduction, notificationExtensionForDevelopment]) + [
     intentsExtensionForProduction,
