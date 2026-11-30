@@ -45,7 +45,7 @@ jobs:
 
       - name: Generate Xcode workspace
         env:
-          OLVID_CI_SKIP_NOTIFICATION_SERVICE_EXTENSION: '1'
+          TUIST_CI_SKIP_NOTIFICATION_SERVICE_EXTENSION: '1'
         run: tuist generate --no-open
 
       - name: Build Olvid for iOS Simulator
