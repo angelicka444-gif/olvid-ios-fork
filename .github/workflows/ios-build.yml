@@ -17,7 +17,7 @@ jobs:
   build:
     name: Generate Tuist workspace and build Olvid
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Check out source (including Git LFS assets)
         uses: actions/checkout@v4
@@ -59,3 +59,32 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             EXCLUDED_ARCHS=x86_64 \
             build
+
+      - name: List available iOS simulators
+        run: xcrun simctl list devices available
+
+      - name: Run ObvAppTypes unit tests
+        timeout-minutes: 12
+        run: |
+          xcodebuild \
+            -workspace Olvid.xcworkspace \
+            -scheme ObvAppTypesTests \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            EXCLUDED_ARCHS=x86_64 \
+            test
+
+      - name: Run app unit tests
+        timeout-minutes: 12
+        run: |
+          xcodebuild \
+            -workspace Olvid.xcworkspace \
+            -scheme ObvMessengerTests \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            EXCLUDED_ARCHS=x86_64 \
+            test
