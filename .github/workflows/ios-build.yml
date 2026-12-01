@@ -68,7 +68,7 @@ jobs:
         run: |
           xcodebuild \
             -workspace Olvid.xcworkspace \
-            -scheme ObvAppTypesTests \
+            -scheme ObvAppTypes \
             -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -parallel-testing-enabled NO \
