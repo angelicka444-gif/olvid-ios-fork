@@ -816,6 +816,9 @@ private struct DiscussionWallpaperSettingsSection: View {
     }
 
     private func removeWallpaper() {
+        // Restoring the default background is the latest user action: cancel any
+        // in-flight photo import so it cannot save a replacement after this removal.
+        selectedPhoto = nil
         do {
             try DiscussionWallpaperStore.remove(for: discussionIdentifier)
             currentImage = nil
