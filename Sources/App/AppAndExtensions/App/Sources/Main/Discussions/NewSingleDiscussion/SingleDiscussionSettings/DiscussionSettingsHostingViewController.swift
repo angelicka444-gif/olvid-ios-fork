@@ -718,7 +718,6 @@ private struct DiscussionWallpaperSettingsSection: View {
     let discussionIdentifier: ObvDiscussionIdentifier
 
     @State private var selectedPhoto: PhotosPickerItem? = nil
-    @State private var importTask: Task<Void, Never>? = nil
     @State private var currentImage: UIImage? = nil
     @State private var errorMessage: String? = nil
 
@@ -751,13 +750,9 @@ private struct DiscussionWallpaperSettingsSection: View {
             Text("CHAT_BACKGROUND_LOCAL_ONLY")
         }
         .onAppear(perform: loadCurrentWallpaper)
-        .onChange(of: selectedPhoto) { newSelection in
-            importTask?.cancel()
-            guard let newSelection else { return }
-            importTask = Task { await importWallpaper(from: newSelection) }
-        }
-        .onDisappear {
-            importTask?.cancel()
+        .task(id: selectedPhoto) {
+            guard let selectedPhoto else { return }
+            await importWallpaper(from: selectedPhoto)
         }
         .alert("CHAT_BACKGROUND_ERROR_TITLE", isPresented: Binding(
             get: { errorMessage != nil },
