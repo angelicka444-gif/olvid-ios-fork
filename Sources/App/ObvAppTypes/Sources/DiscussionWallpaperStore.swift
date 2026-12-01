@@ -31,16 +31,20 @@ public enum DiscussionWallpaperStore {
 
     public static func save(_ data: Data, for discussionIdentifier: ObvDiscussionIdentifier) throws {
         let fileManager = FileManager.default
-        let url = fileURL(for: discussionIdentifier)
+        let directoryURL = wallpaperDirectoryURL()
         try fileManager.createDirectory(
-            at: url.deletingLastPathComponent(),
+            at: directoryURL,
             withIntermediateDirectories: true)
-        try data.write(to: url, options: .atomic)
 
+        // Exclude the whole directory before writing the image. This makes the
+        // local-only guarantee explicit and avoids silently backing up a wallpaper
+        // if setting the resource value on an individual file fails.
         var resourceValues = URLResourceValues()
         resourceValues.isExcludedFromBackup = true
-        var mutableURL = url
-        try? mutableURL.setResourceValues(resourceValues)
+        var mutableDirectoryURL = directoryURL
+        try mutableDirectoryURL.setResourceValues(resourceValues)
+
+        try data.write(to: fileURL(for: discussionIdentifier), options: .atomic)
 
         NotificationCenter.default.post(
             name: didChangeNotification,
@@ -59,12 +63,15 @@ public enum DiscussionWallpaperStore {
             userInfo: [discussionIdentifierUserInfoKey: discussionIdentifier.description])
     }
 
-    private static func fileURL(for discussionIdentifier: ObvDiscussionIdentifier) -> URL {
+    private static func wallpaperDirectoryURL() -> URL {
         let applicationSupportDirectory = FileManager.default.urls(
             for: .applicationSupportDirectory,
             in: .userDomainMask)[0]
-        return applicationSupportDirectory
-            .appendingPathComponent(directoryName, isDirectory: true)
+        return applicationSupportDirectory.appendingPathComponent(directoryName, isDirectory: true)
+    }
+
+    private static func fileURL(for discussionIdentifier: ObvDiscussionIdentifier) -> URL {
+        wallpaperDirectoryURL()
             .appendingPathComponent("\(discussionIdentifier.description).jpg", isDirectory: false)
     }
 }
