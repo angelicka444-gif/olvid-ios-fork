@@ -718,6 +718,7 @@ private struct DiscussionWallpaperSettingsSection: View {
     let discussionIdentifier: ObvDiscussionIdentifier
 
     @State private var selectedPhoto: PhotosPickerItem? = nil
+    @State private var importTask: Task<Void, Never>? = nil
     @State private var currentImage: UIImage? = nil
     @State private var errorMessage: String? = nil
 
@@ -751,8 +752,12 @@ private struct DiscussionWallpaperSettingsSection: View {
         }
         .onAppear(perform: loadCurrentWallpaper)
         .onChange(of: selectedPhoto) { newSelection in
+            importTask?.cancel()
             guard let newSelection else { return }
-            Task { await importWallpaper(from: newSelection) }
+            importTask = Task { await importWallpaper(from: newSelection) }
+        }
+        .onDisappear {
+            importTask?.cancel()
         }
         .alert("CHAT_BACKGROUND_ERROR_TITLE", isPresented: Binding(
             get: { errorMessage != nil },
@@ -777,10 +782,12 @@ private struct DiscussionWallpaperSettingsSection: View {
         do {
             loadedData = try await selection.loadTransferable(type: Data.self)
         } catch {
+            guard !Task.isCancelled else { return }
             errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_UNREADABLE", comment: "")
             selectedPhoto = nil
             return
         }
+        guard !Task.isCancelled else { return }
         guard let originalData = loadedData,
               let jpegData = Self.makeJPEGData(from: originalData),
               let image = UIImage(data: jpegData) else {
@@ -788,6 +795,7 @@ private struct DiscussionWallpaperSettingsSection: View {
             selectedPhoto = nil
             return
         }
+        guard !Task.isCancelled else { return }
         do {
             try DiscussionWallpaperStore.save(jpegData, for: discussionIdentifier)
             currentImage = image
