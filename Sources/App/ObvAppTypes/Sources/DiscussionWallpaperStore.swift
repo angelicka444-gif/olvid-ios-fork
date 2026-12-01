@@ -18,6 +18,7 @@
  */
 
 import Foundation
+import CryptoKit
 
 public enum DiscussionWallpaperStore {
 
@@ -71,7 +72,11 @@ public enum DiscussionWallpaperStore {
     }
 
     private static func fileURL(for discussionIdentifier: ObvDiscussionIdentifier) -> URL {
-        wallpaperDirectoryURL()
-            .appendingPathComponent("\(discussionIdentifier.description).jpg", isDirectory: false)
+        // The lossless description can be longer than the filesystem's per-component
+        // filename limit. Hash it to retain a stable, collision-resistant per-chat key.
+        let identifierData = Data(discussionIdentifier.description.utf8)
+        let digest = SHA256.hash(data: identifierData)
+        let filename = digest.map { String(format: "%02x", Int($0)) }.joined() + ".jpg"
+        return wallpaperDirectoryURL().appendingPathComponent(filename, isDirectory: false)
     }
 }
