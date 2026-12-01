@@ -645,6 +645,17 @@ final class NewSingleDiscussionViewController: UIViewController, NSFetchedResult
                     await self?.processStatusOfSentFyleMessageJoinDidChange(sentJoinID: sentJoinID, messageID: messageID, discussionID: discussionID)
                 }
             },
+            NotificationCenter.default.addObserver(
+                forName: DiscussionWallpaperStore.didChangeNotification,
+                object: nil,
+                queue: .main) { [weak self] notification in
+                    guard let self,
+                          let changedIdentifier = notification.userInfo?[DiscussionWallpaperStore.discussionIdentifierUserInfoKey] as? String,
+                          changedIdentifier == (try? self.discussion.discussionIdentifier)?.description else {
+                        return
+                    }
+                    self.updateDiscussionWallpaper()
+                },
         ])
         Task {
             await PersistedObvContactIdentity.addObvObserver(self)
