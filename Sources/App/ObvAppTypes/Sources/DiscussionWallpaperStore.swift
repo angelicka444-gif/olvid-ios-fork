@@ -21,6 +21,7 @@ import Foundation
 import CryptoKit
 import ImageIO
 import UIKit
+import ObvTypes
 
 
 private actor DiscussionWallpaperFileAccess {
