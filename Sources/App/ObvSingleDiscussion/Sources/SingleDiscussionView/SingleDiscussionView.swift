@@ -461,6 +461,7 @@ public struct SingleDiscussionView: View {
     @State private var streamedModel: Model?
 
     @State private var wallpaperData: Data? = nil
+    @State private var wallpaperReloadID = UUID()
 
     /// Who the reader is talking to, as its own stream reports it. Nil until it has said anything, and until then the seed stands. See ``DiscussionHeader``.
     @State private var streamedHeader: DiscussionHeader?
@@ -1762,12 +1763,17 @@ public struct SingleDiscussionView: View {
         .environment(\.elasticScrolling, initialValues.elasticScrolling)
         .environment(\.whenTheScreenHasFinishedArriving, whenTheScreenHasFinishedArriving)
         // The search itself: a fetch, once the typing pauses. See ``looksForWhatIsBeingTyped(_:)``.
-        .task(id: discussionIdentifier.description) {
-            wallpaperData = DiscussionWallpaperStore.loadData(for: discussionIdentifier)
+        .task(id: "\(discussionIdentifier.description)-\(wallpaperReloadID.uuidString)") {
+            // Clear the previous discussion's image immediately. The task is cancelled
+            // when either the discussion or the refresh identifier changes.
+            wallpaperData = nil
+            let loadedData = await DiscussionWallpaperStore.loadData(for: discussionIdentifier)
+            guard !Task.isCancelled else { return }
+            wallpaperData = loadedData
         }
         .onReceive(NotificationCenter.default.publisher(for: DiscussionWallpaperStore.didChangeNotification)) { notification in
             guard notification.userInfo?[DiscussionWallpaperStore.discussionIdentifierUserInfoKey] as? String == discussionIdentifier.description else { return }
-            wallpaperData = DiscussionWallpaperStore.loadData(for: discussionIdentifier)
+            wallpaperReloadID = UUID()
         }
         .task(id: search.words) { await looksForWhatIsBeingTyped(search.words) }
         // Takes the reader to the result they are on — when the results first arrive, and then each time they step to another.

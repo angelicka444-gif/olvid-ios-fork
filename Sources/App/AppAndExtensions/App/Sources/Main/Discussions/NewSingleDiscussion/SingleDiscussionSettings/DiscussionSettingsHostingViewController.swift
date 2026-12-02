@@ -749,7 +749,9 @@ private struct DiscussionWallpaperSettingsSection: View {
         } footer: {
             Text("CHAT_BACKGROUND_LOCAL_ONLY")
         }
-        .onAppear(perform: loadCurrentWallpaper)
+        .task {
+            await loadCurrentWallpaper()
+        }
         .task(id: selectedPhoto) {
             guard let selectedPhoto else { return }
             await importWallpaper(from: selectedPhoto)
@@ -763,12 +765,11 @@ private struct DiscussionWallpaperSettingsSection: View {
             }
     }
 
-    private func loadCurrentWallpaper() {
-        guard let data = DiscussionWallpaperStore.loadData(for: discussionIdentifier) else {
-            currentImage = nil
-            return
-        }
-        currentImage = UIImage(data: data)
+    @MainActor
+    private func loadCurrentWallpaper() async {
+        let image = await DiscussionWallpaperStore.loadImage(for: discussionIdentifier)
+        guard !Task.isCancelled else { return }
+        currentImage = image
     }
 
     @MainActor
@@ -789,24 +790,44 @@ private struct DiscussionWallpaperSettingsSection: View {
             clearSelectionIfCurrent(selection)
             return
         }
-        guard let originalData = loadedData,
-              let jpegData = Self.makeJPEGData(from: originalData),
-              let image = UIImage(data: jpegData) else {
+        guard let originalData = loadedData else {
+            guard !Task.isCancelled else {
+                clearSelectionIfCurrent(selection)
+                return
+            }
             errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_UNREADABLE", comment: "")
-            selectedPhoto = nil
-            return
-        }
-        guard !Task.isCancelled else {
             clearSelectionIfCurrent(selection)
             return
         }
+
+        guard let jpegData = await DiscussionWallpaperStore.makeJPEGData(from: originalData),
+              !Task.isCancelled,
+              let image = await DiscussionWallpaperStore.makeUIImage(from: jpegData),
+              !Task.isCancelled else {
+            guard !Task.isCancelled else {
+                clearSelectionIfCurrent(selection)
+                return
+            }
+            errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_UNREADABLE", comment: "")
+            clearSelectionIfCurrent(selection)
+            return
+        }
+
         do {
-            try DiscussionWallpaperStore.save(jpegData, for: discussionIdentifier)
+            try await DiscussionWallpaperStore.save(jpegData, for: discussionIdentifier)
+            guard !Task.isCancelled else {
+                clearSelectionIfCurrent(selection)
+                return
+            }
             currentImage = image
         } catch {
+            guard !Task.isCancelled else {
+                clearSelectionIfCurrent(selection)
+                return
+            }
             errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_SAVE", comment: "")
         }
-        selectedPhoto = nil
+        clearSelectionIfCurrent(selection)
     }
 
     private func clearSelectionIfCurrent(_ selection: PhotosPickerItem) {
@@ -819,25 +840,14 @@ private struct DiscussionWallpaperSettingsSection: View {
         // Restoring the default background is the latest user action: cancel any
         // in-flight photo import so it cannot save a replacement after this removal.
         selectedPhoto = nil
-        do {
-            try DiscussionWallpaperStore.remove(for: discussionIdentifier)
-            currentImage = nil
-        } catch {
-            errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_SAVE", comment: "")
+        Task {
+            do {
+                try await DiscussionWallpaperStore.remove(for: discussionIdentifier)
+                currentImage = nil
+            } catch {
+                errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_SAVE", comment: "")
+            }
         }
-    }
-
-    private static func makeJPEGData(from data: Data) -> Data? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 2048,
-        ]
-        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-            return nil
-        }
-        return UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.82)
     }
 
 }

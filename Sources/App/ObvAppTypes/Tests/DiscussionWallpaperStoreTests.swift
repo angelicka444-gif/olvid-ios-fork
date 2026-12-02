@@ -18,10 +18,13 @@
  */
 
 import Foundation
+import CoreGraphics
+import ImageIO
 import Testing
 import ObvAppTypes
 import ObvTypes
 import ObvCrypto
+
 
 struct DiscussionWallpaperStoreTests {
 
@@ -32,7 +35,8 @@ struct DiscussionWallpaperStoreTests {
 
     private static let cryptoIds = identitiesAsURLs.map { ObvURLIdentity(urlRepresentation: $0)!.cryptoId }
 
-    @Test func wallpapersAreIsolatedPersistedAndRemovedPerDiscussion() throws {
+    @Test
+    func wallpapersAreIsolatedPersistedAndRemovedPerDiscussion() async throws {
         let ownedCryptoId = Self.cryptoIds[0]
         let contactCryptoId = Self.cryptoIds[1]
 
@@ -43,22 +47,17 @@ struct DiscussionWallpaperStoreTests {
                 ownedCryptoId: ownedCryptoId,
                 groupV1Identifier: GroupV1Identifier(groupUid: .zero, groupOwner: contactCryptoId)))
 
-        // Ensure the test does not inherit data from a previous interrupted run.
-        try? DiscussionWallpaperStore.remove(for: oneToOne)
-        try? DiscussionWallpaperStore.remove(for: groupV1)
-        defer {
-            try? DiscussionWallpaperStore.remove(for: oneToOne)
-            try? DiscussionWallpaperStore.remove(for: groupV1)
-        }
+        try? await DiscussionWallpaperStore.remove(for: oneToOne)
+        try? await DiscussionWallpaperStore.remove(for: groupV1)
 
         let firstImage = Data([0xFF, 0xD8, 0xFF, 0x01])
         let secondImage = Data([0xFF, 0xD8, 0xFF, 0x02])
 
-        try DiscussionWallpaperStore.save(firstImage, for: oneToOne)
-        try DiscussionWallpaperStore.save(secondImage, for: groupV1)
+        try await DiscussionWallpaperStore.save(firstImage, for: oneToOne)
+        try await DiscussionWallpaperStore.save(secondImage, for: groupV1)
 
-        #expect(DiscussionWallpaperStore.loadData(for: oneToOne) == firstImage)
-        #expect(DiscussionWallpaperStore.loadData(for: groupV1) == secondImage)
+        #expect(await DiscussionWallpaperStore.loadData(for: oneToOne) == firstImage)
+        #expect(await DiscussionWallpaperStore.loadData(for: groupV1) == secondImage)
 
         let applicationSupport = try #require(FileManager.default.urls(
             for: .applicationSupportDirectory,
@@ -69,8 +68,58 @@ struct DiscussionWallpaperStoreTests {
         let directoryValues = try wallpaperDirectory.resourceValues(forKeys: [.isExcludedFromBackupKey])
         #expect(directoryValues.isExcludedFromBackup == true)
 
-        try DiscussionWallpaperStore.remove(for: oneToOne)
-        #expect(DiscussionWallpaperStore.loadData(for: oneToOne) == nil)
-        #expect(DiscussionWallpaperStore.loadData(for: groupV1) == secondImage)
+        try await DiscussionWallpaperStore.remove(for: oneToOne)
+        #expect(await DiscussionWallpaperStore.loadData(for: oneToOne) == nil)
+        #expect(await DiscussionWallpaperStore.loadData(for: groupV1) == secondImage)
+        try await DiscussionWallpaperStore.remove(for: groupV1)
     }
+
+    @Test
+    func largeImagesAreDownsampledOffTheCallingExecutor() async throws {
+        guard let colorSpace = CGColorSpaceCreateDeviceRGB() as CGColorSpace?,
+              let context = CGContext(
+                data: nil,
+                width: 4096,
+                height: 64,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let image = context.makeImage() else {
+            Issue.record("Could not create the large-image test fixture")
+            return
+        }
+
+        let input = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(input, "public.jpeg" as CFString, 1, nil) else {
+            Issue.record("Could not create the JPEG test fixture")
+            return
+        }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else {
+            Issue.record("Could not encode the JPEG test fixture")
+            return
+        }
+
+        guard let output = await DiscussionWallpaperStore.makeJPEGData(from: input as Data) else {
+            Issue.record("The image processor rejected a valid JPEG")
+            return
+        }
+        guard let source = CGImageSourceCreateWithData(output as CFData, nil),
+              let processedImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            Issue.record("The processed JPEG could not be decoded")
+            return
+        }
+
+        #expect(processedImage.width <= 2048)
+        #expect(processedImage.height <= 2048)
+        #expect(processedImage.width == 2048)
+    }
+
+    @Test
+    func imageProcessorRejectsInvalidData() async {
+        let result = await DiscussionWallpaperStore.makeJPEGData(from: Data([0x00, 0x01, 0x02]))
+        #expect(result == nil)
+    }
+
 }

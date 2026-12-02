@@ -224,6 +224,7 @@ public class PersistedDiscussion: NSManagedObject {
     }
     
     private var discussionIdentifierOnDeletion: ObvDiscussionIdentifier?
+    private var discussionIdentifierForWallpaperCleanupOnDeletion: ObvDiscussionIdentifier?
     private var discussionPermanentIDOnDeletion: ObvManagedObjectPermanentID<PersistedDiscussion>?
 
     public var displayPhotoURL: URL? {
@@ -3372,6 +3373,17 @@ extension PersistedDiscussion {
 
 extension PersistedDiscussion {
     
+    public override func prepareForDeletion() {
+        // Capture the identifier before Core Data applies cascade-delete rules.
+        // Cleanup itself is deferred until didSave so a rolled-back deletion keeps
+        // its wallpaper.
+        if discussionIdentifierForWallpaperCleanupOnDeletion == nil {
+            discussionIdentifierForWallpaperCleanupOnDeletion =
+                discussionIdentifierOnDeletion ?? (try? self.discussionIdentifier)
+        }
+        super.prepareForDeletion()
+    }
+
     public override func willSave() {
         super.willSave()
         
@@ -3402,6 +3414,7 @@ extension PersistedDiscussion {
         defer {
             changedKeys.removeAll()
             discussionPermanentIDOnDeletion = nil
+            discussionIdentifierForWallpaperCleanupOnDeletion = nil
             isInsertedWhileRestoringSyncSnapshot = false
         }
         
@@ -3449,6 +3462,16 @@ extension PersistedDiscussion {
         }
         
         if isDeleted {
+            if let wallpaperIdentifier = discussionIdentifierForWallpaperCleanupOnDeletion {
+                Task {
+                    do {
+                        try await DiscussionWallpaperStore.remove(for: wallpaperIdentifier)
+                    } catch {
+                        Self.logger.error("Could not remove wallpaper for a deleted discussion: \(error)")
+                    }
+                }
+            }
+
             if let discussionIdentifier = self.discussionIdentifierOnDeletion {
                 Task { await PersistedDiscussion.observersHolder.aPersistedDiscussionWasDeleted(discussionIdentifier: discussionIdentifier) }
             } else {

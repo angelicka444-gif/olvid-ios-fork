@@ -71,7 +71,11 @@ private struct ConversationWallpaperBackground: View {
             }
         }
         .task(id: imageData) {
-            image = imageData.flatMap { UIImage(data: $0) }
+            guard let imageData else {
+                image = nil
+                return
+            }
+            image = await DiscussionWallpaperStore.makeUIImage(from: imageData)
         }
         .allowsHitTesting(false)
     }

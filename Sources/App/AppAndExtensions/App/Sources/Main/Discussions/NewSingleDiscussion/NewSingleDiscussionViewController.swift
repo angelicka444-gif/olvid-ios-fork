@@ -55,6 +55,7 @@ final class NewSingleDiscussionViewController: UIViewController, NSFetchedResult
     private var collectionView: DiscussionCollectionView!
     private let wallpaperBackgroundView = UIView()
     private let wallpaperImageView = UIImageView()
+    private var wallpaperLoadingTask: Task<Void, Never>?
     private var dataSource: UICollectionViewDiffableDataSource<Int, NSManagedObjectID>!
     private var frc: NSFetchedResultsController<PersistedMessage>!
     private var currentContentHeight = CGFloat(0)
@@ -874,10 +875,20 @@ extension NewSingleDiscussionViewController {
     
     
     private func updateDiscussionWallpaper() {
-        guard let discussionIdentifier = try? discussion.discussionIdentifier else { return }
-        let wallpaperData = DiscussionWallpaperStore.loadData(for: discussionIdentifier)
-        wallpaperImageView.image = wallpaperData.flatMap { UIImage(data: $0) }
-        wallpaperImageView.isHidden = wallpaperImageView.image == nil
+        wallpaperLoadingTask?.cancel()
+
+        guard let discussionIdentifier = try? discussion.discussionIdentifier else {
+            wallpaperImageView.image = nil
+            wallpaperImageView.isHidden = true
+            return
+        }
+
+        wallpaperLoadingTask = Task { [weak self] in
+            let image = await DiscussionWallpaperStore.loadImage(for: discussionIdentifier)
+            guard !Task.isCancelled, let self else { return }
+            self.wallpaperImageView.image = image
+            self.wallpaperImageView.isHidden = image == nil
+        }
     }
 
 

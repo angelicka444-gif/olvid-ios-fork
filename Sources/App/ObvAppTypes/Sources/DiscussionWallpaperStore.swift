@@ -19,20 +19,18 @@
 
 import Foundation
 import CryptoKit
+import ImageIO
+import UIKit
 
-public enum DiscussionWallpaperStore {
 
-    private static let directoryName = "DiscussionWallpapers"
-    public static let didChangeNotification = Notification.Name("io.olvid.discussionWallpaperDidChange")
-    public static let discussionIdentifierUserInfoKey = "discussionIdentifier"
+private actor DiscussionWallpaperFileAccess {
 
-    public static func loadData(for discussionIdentifier: ObvDiscussionIdentifier) -> Data? {
-        try? Data(contentsOf: fileURL(for: discussionIdentifier))
+    func loadData(at fileURL: URL) -> Data? {
+        try? Data(contentsOf: fileURL, options: [.mappedIfSafe])
     }
 
-    public static func save(_ data: Data, for discussionIdentifier: ObvDiscussionIdentifier) throws {
+    func save(_ data: Data, to fileURL: URL, in directoryURL: URL) throws {
         let fileManager = FileManager.default
-        let directoryURL = wallpaperDirectoryURL()
         try fileManager.createDirectory(
             at: directoryURL,
             withIntermediateDirectories: true)
@@ -45,38 +43,184 @@ public enum DiscussionWallpaperStore {
         var mutableDirectoryURL = directoryURL
         try mutableDirectoryURL.setResourceValues(resourceValues)
 
-        try data.write(to: fileURL(for: discussionIdentifier), options: .atomic)
-
-        NotificationCenter.default.post(
-            name: didChangeNotification,
-            object: nil,
-            userInfo: [discussionIdentifierUserInfoKey: discussionIdentifier.description])
+        try data.write(to: fileURL, options: .atomic)
     }
 
-    public static func remove(for discussionIdentifier: ObvDiscussionIdentifier) throws {
-        let url = fileURL(for: discussionIdentifier)
-        if FileManager.default.fileExists(atPath: url.path) {
-            try FileManager.default.removeItem(at: url)
+    func remove(at fileURL: URL) throws {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        try FileManager.default.removeItem(at: fileURL)
+    }
+
+}
+
+
+// UIImage is immutable. The wrapper allows the decoded CGImage to cross back from
+// the worker task without moving any UIKit view work off the main actor.
+private struct SendableWallpaperCGImage: @unchecked Sendable {
+    let image: CGImage
+}
+
+
+public enum DiscussionWallpaperStore {
+
+    private static let directoryName = "DiscussionWallpapers"
+    private static let maximumPixelSize = 2048
+    private static let fileAccess = DiscussionWallpaperFileAccess()
+
+    public static let didChangeNotification = Notification.Name("io.olvid.discussionWallpaperDidChange")
+    public static let discussionIdentifierUserInfoKey = "discussionIdentifier"
+
+    private enum StoreError: Error {
+        case applicationSupportDirectoryUnavailable
+    }
+
+    public static func loadData(for discussionIdentifier: ObvDiscussionIdentifier) async -> Data? {
+        guard let directoryURL = wallpaperDirectoryURL() else { return nil }
+        let url = fileURL(for: discussionIdentifier, in: directoryURL)
+        return await fileAccess.loadData(at: url)
+    }
+
+    @MainActor
+    public static func loadImage(for discussionIdentifier: ObvDiscussionIdentifier) async -> UIImage? {
+        guard let data = await loadData(for: discussionIdentifier),
+              !Task.isCancelled else {
+            return nil
         }
-        NotificationCenter.default.post(
-            name: didChangeNotification,
-            object: nil,
-            userInfo: [discussionIdentifierUserInfoKey: discussionIdentifier.description])
+        return await makeUIImage(from: data)
     }
 
-    private static func wallpaperDirectoryURL() -> URL {
-        let applicationSupportDirectory = FileManager.default.urls(
+    public static func save(_ data: Data, for discussionIdentifier: ObvDiscussionIdentifier) async throws {
+        guard let directoryURL = wallpaperDirectoryURL() else {
+            throw StoreError.applicationSupportDirectoryUnavailable
+        }
+
+        let url = fileURL(for: discussionIdentifier, in: directoryURL)
+        let identifierDescription = discussionIdentifier.description
+        try await fileAccess.save(data, to: url, in: directoryURL)
+        await postDidChange(for: identifierDescription)
+    }
+
+    public static func remove(for discussionIdentifier: ObvDiscussionIdentifier) async throws {
+        guard let directoryURL = wallpaperDirectoryURL() else {
+            throw StoreError.applicationSupportDirectoryUnavailable
+        }
+
+        let url = fileURL(for: discussionIdentifier, in: directoryURL)
+        let identifierDescription = discussionIdentifier.description
+        try await fileAccess.remove(at: url)
+        await postDidChange(for: identifierDescription)
+    }
+
+    /// Downsamples and normalizes a selected image without doing ImageIO or JPEG
+    /// encoding work on the caller's executor.
+    public static func makeJPEGData(from data: Data) async -> Data? {
+        let processingTask = Task.detached(priority: .userInitiated) { () -> Data? in
+            guard !Task.isCancelled,
+                  let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+                return nil
+            }
+
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize,
+                kCGImageSourceShouldCacheImmediately: true,
+            ]
+
+            guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+                  !Task.isCancelled else {
+                return nil
+            }
+
+            let output = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(
+                output,
+                "public.jpeg" as CFString,
+                1,
+                nil) else {
+                return nil
+            }
+
+            CGImageDestinationAddImage(
+                destination,
+                thumbnail,
+                [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary)
+
+            guard CGImageDestinationFinalize(destination), !Task.isCancelled else {
+                return nil
+            }
+
+            return output as Data
+        }
+
+        return await withTaskCancellationHandler {
+            await processingTask.value
+        } onCancel: {
+            processingTask.cancel()
+        }
+    }
+
+    /// Decodes the already-downsampled wallpaper off the main actor. Only the
+    /// lightweight UIImage wrapper is created after the decoded CGImage returns.
+    @MainActor
+    public static func makeUIImage(from data: Data) async -> UIImage? {
+        let decodingTask = Task.detached(priority: .userInitiated) { () -> SendableWallpaperCGImage? in
+            guard !Task.isCancelled,
+                  let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+                return nil
+            }
+
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize,
+                kCGImageSourceShouldCacheImmediately: true,
+            ]
+
+            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+                  !Task.isCancelled else {
+                return nil
+            }
+
+            return SendableWallpaperCGImage(image: image)
+        }
+
+        let decodedImage = await withTaskCancellationHandler {
+            await decodingTask.value
+        } onCancel: {
+            decodingTask.cancel()
+        }
+
+        return decodedImage.map { UIImage(cgImage: $0.image) }
+    }
+
+    private static func postDidChange(for identifierDescription: String) async {
+        await MainActor.run {
+            NotificationCenter.default.post(
+                name: didChangeNotification,
+                object: nil,
+                userInfo: [discussionIdentifierUserInfoKey: identifierDescription])
+        }
+    }
+
+    private static func wallpaperDirectoryURL() -> URL? {
+        FileManager.default.urls(
             for: .applicationSupportDirectory,
-            in: .userDomainMask)[0]
-        return applicationSupportDirectory.appendingPathComponent(directoryName, isDirectory: true)
+            in: .userDomainMask)
+            .first?
+            .appendingPathComponent(directoryName, isDirectory: true)
     }
 
-    private static func fileURL(for discussionIdentifier: ObvDiscussionIdentifier) -> URL {
+    private static func fileURL(
+        for discussionIdentifier: ObvDiscussionIdentifier,
+        in directoryURL: URL
+    ) -> URL {
         // The lossless description can be longer than the filesystem's per-component
         // filename limit. Hash it to retain a stable, collision-resistant per-chat key.
         let identifierData = Data(discussionIdentifier.description.utf8)
         let digest = SHA256.hash(data: identifierData)
         let filename = digest.map { String(format: "%02x", Int($0)) }.joined() + ".jpg"
-        return wallpaperDirectoryURL().appendingPathComponent(filename, isDirectory: false)
+        return directoryURL.appendingPathComponent(filename, isDirectory: false)
     }
+
 }
