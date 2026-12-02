@@ -461,6 +461,7 @@ public struct SingleDiscussionView: View {
     @State private var streamedModel: Model?
 
     @State private var wallpaperData: Data? = nil
+    @State private var wallpaperDataDiscussionIdentifier: String? = nil
     @State private var wallpaperReloadID = UUID()
 
     /// Who the reader is talking to, as its own stream reports it. Nil until it has said anything, and until then the seed stands. See ``DiscussionHeader``.
@@ -1720,7 +1721,7 @@ public struct SingleDiscussionView: View {
                     initialCellModels: initialValues.cellModels,
                     // The entry alone reads this; see the setting in `ObvMessengerSettings.Interface`.
                     newMessages: model.newMessages,
-                    wallpaperData: wallpaperData,
+                    wallpaperData: wallpaperDataDiscussionIdentifier == discussionIdentifier.description ? wallpaperData : nil,
                     sentenceSayingTheDiscussionIsEndToEndEncrypted: initialValues.sentenceSayingTheDiscussionIsEndToEndEncrypted,
                     dataSource: dataSources.cellViewDataSource,
                     actions: actions,
@@ -1764,12 +1765,12 @@ public struct SingleDiscussionView: View {
         .environment(\.whenTheScreenHasFinishedArriving, whenTheScreenHasFinishedArriving)
         // The search itself: a fetch, once the typing pauses. See ``looksForWhatIsBeingTyped(_:)``.
         .task(id: "\(discussionIdentifier.description)-\(wallpaperReloadID.uuidString)") {
-            // Clear the previous discussion's image immediately. The task is cancelled
-            // when either the discussion or the refresh identifier changes.
-            wallpaperData = nil
+            // The displayed data is paired with its discussion identifier below, so a
+            // previous chat's wallpaper is hidden as soon as the identifier changes.
             let loadedData = await DiscussionWallpaperStore.loadData(for: discussionIdentifier)
             guard !Task.isCancelled else { return }
             wallpaperData = loadedData
+            wallpaperDataDiscussionIdentifier = discussionIdentifier.description
         }
         .onReceive(NotificationCenter.default.publisher(for: DiscussionWallpaperStore.didChangeNotification)) { notification in
             guard notification.userInfo?[DiscussionWallpaperStore.discussionIdentifierUserInfoKey] as? String == discussionIdentifier.description else { return }

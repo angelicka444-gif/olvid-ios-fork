@@ -75,9 +75,9 @@ struct DiscussionWallpaperStoreTests {
     }
 
     @Test
-    func largeImagesAreDownsampledOffTheCallingExecutor() async throws {
-        guard let colorSpace = CGColorSpaceCreateDeviceRGB() as CGColorSpace?,
-              let context = CGContext(
+    func largeImagesAreDownsampledToTheMaximumPixelSize() async throws {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(
                 data: nil,
                 width: 4096,
                 height: 64,

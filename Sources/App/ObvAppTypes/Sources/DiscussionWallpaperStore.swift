@@ -54,8 +54,8 @@ private actor DiscussionWallpaperFileAccess {
 }
 
 
-// UIImage is immutable. The wrapper allows the decoded CGImage to cross back from
-// the worker task without moving any UIKit view work off the main actor.
+// CGImage is immutable. The wrapper allows the decoded image to cross back from
+// the worker task without moving image decoding onto the main actor.
 private struct SendableWallpaperCGImage: @unchecked Sendable {
     let image: CGImage
 }
