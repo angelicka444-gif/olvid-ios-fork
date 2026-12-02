@@ -430,6 +430,7 @@ public class PersistedDiscussion: NSManagedObject {
     func deletePersistedDiscussionFromDatabase() throws {
         guard let context = managedObjectContext else { assertionFailure(); throw ObvUICoreDataError.noContext }
         self.discussionIdentifierOnDeletion = try? self.discussionIdentifier
+        self.discussionIdentifierForWallpaperCleanupOnDeletion = self.discussionIdentifierOnDeletion
         self.discussionPermanentIDOnDeletion = self.discussionPermanentID
         context.delete(self)
     }

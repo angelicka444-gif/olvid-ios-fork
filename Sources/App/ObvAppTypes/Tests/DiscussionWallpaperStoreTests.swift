@@ -56,8 +56,10 @@ struct DiscussionWallpaperStoreTests {
         try await DiscussionWallpaperStore.save(firstImage, for: oneToOne)
         try await DiscussionWallpaperStore.save(secondImage, for: groupV1)
 
-        #expect(await DiscussionWallpaperStore.loadData(for: oneToOne) == firstImage)
-        #expect(await DiscussionWallpaperStore.loadData(for: groupV1) == secondImage)
+        let loadedOneToOne = await DiscussionWallpaperStore.loadData(for: oneToOne)
+        let loadedGroup = await DiscussionWallpaperStore.loadData(for: groupV1)
+        #expect(loadedOneToOne == firstImage)
+        #expect(loadedGroup == secondImage)
 
         let applicationSupport = try #require(FileManager.default.urls(
             for: .applicationSupportDirectory,
@@ -69,8 +71,10 @@ struct DiscussionWallpaperStoreTests {
         #expect(directoryValues.isExcludedFromBackup == true)
 
         try await DiscussionWallpaperStore.remove(for: oneToOne)
-        #expect(await DiscussionWallpaperStore.loadData(for: oneToOne) == nil)
-        #expect(await DiscussionWallpaperStore.loadData(for: groupV1) == secondImage)
+        let removedOneToOne = await DiscussionWallpaperStore.loadData(for: oneToOne)
+        let retainedGroup = await DiscussionWallpaperStore.loadData(for: groupV1)
+        #expect(removedOneToOne == nil)
+        #expect(retainedGroup == secondImage)
         try await DiscussionWallpaperStore.remove(for: groupV1)
     }
 
