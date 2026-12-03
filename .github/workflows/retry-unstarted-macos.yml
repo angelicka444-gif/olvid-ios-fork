@@ -1,0 +1,50 @@
+name: Retry unstarted macOS jobs
+
+on:
+  workflow_run:
+    workflows:
+      - iOS simulator build
+    types:
+      - completed
+    branches:
+      - feature/chat-wallpapers
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry-unstarted:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 10 &&
+      github.event.workflow_run.head_branch == 'feature/chat-wallpapers' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retry only jobs that never acquired a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          latest_head="$(gh api "repos/${GH_REPO}/commits/feature/chat-wallpapers" --jq .sha)"
+          if [[ "$latest_head" != "$HEAD_SHA" ]]; then
+            echo "Skipping stale run $RUN_ID: branch HEAD is $latest_head, run HEAD was $HEAD_SHA."
+            exit 0
+          fi
+
+          jobs_json="$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}/jobs?per_page=100")"
+          unstarted_jobs="$(jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0)] | length' <<<"$jobs_json")"
+
+          if [[ "$unstarted_jobs" -gt 0 ]]; then
+            echo "Found $unstarted_jobs macOS job(s) cancelled before any step started."
+            echo "Rerunning failed/cancelled jobs for attempt ${{ github.event.workflow_run.run_attempt }}."
+            gh run rerun "$RUN_ID" --failed
+          else
+            echo "No cancelled zero-step jobs. This is a real workflow/build/test result; no automatic retry."
+          fi
