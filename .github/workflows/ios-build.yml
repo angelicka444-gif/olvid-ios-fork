@@ -1,0 +1,118 @@
+name: iOS simulator build
+
+on:
+  push:
+    branches:
+      - feature/chat-wallpapers
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Generate Tuist workspace and build Olvid
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - name: Check out source (including Git LFS assets)
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Select Xcode 26.6
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+
+      - name: Show build environment
+        run: |
+          uname -m
+          xcodebuild -version
+          xcodebuild -showsdks
+          git lfs version
+
+      - name: Select simulator architecture for this runner
+        shell: bash
+        run: |
+          if [[ "$(uname -m)" == "x86_64" ]]; then
+            echo "SIMULATOR_EXCLUDED_ARCHS=arm64" >> "$GITHUB_ENV"
+          else
+            echo "SIMULATOR_EXCLUDED_ARCHS=x86_64" >> "$GITHUB_ENV"
+          fi
+          echo "Simulator excluded architecture: $(uname -m)"
+
+      - name: Install pinned Tuist
+        run: |
+          brew tap tuist/tuist
+          brew trust tuist/tuist
+          brew trust --formula tuist/tuist/tuist@4.175.0
+          brew install --formula tuist@4.175.0
+          tuist version
+
+      - name: Generate Xcode workspace
+        env:
+          TUIST_CI_SKIP_NOTIFICATION_SERVICE_EXTENSION: '1'
+        run: tuist generate --no-open
+
+      - name: Build Olvid for iOS Simulator
+        timeout-minutes: 30
+        run: |
+          xcodebuild \
+            -workspace Olvid.xcworkspace \
+            -scheme Olvid \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            ENABLE_APP_INTENTS_METADATA_GENERATION=NO \
+            EXCLUDED_ARCHS="$SIMULATOR_EXCLUDED_ARCHS" \
+            build
+
+      - name: List available iOS simulators
+        run: xcrun simctl list devices available
+
+      - name: Run ObvAppTypes unit tests
+        timeout-minutes: 12
+        run: |
+          xcodebuild \
+            -workspace Olvid.xcworkspace \
+            -scheme ObvAppTypes \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            ENABLE_APP_INTENTS_METADATA_GENERATION=NO \
+            EXCLUDED_ARCHS="$SIMULATOR_EXCLUDED_ARCHS" \
+            test
+
+      - name: Run ObvUICoreData unit tests
+        timeout-minutes: 12
+        run: |
+          xcodebuild \
+            -workspace Olvid.xcworkspace \
+            -scheme ObvUICoreData \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            ENABLE_APP_INTENTS_METADATA_GENERATION=NO \
+            EXCLUDED_ARCHS="$SIMULATOR_EXCLUDED_ARCHS" \
+            test
+
+      - name: Run app unit tests
+        timeout-minutes: 12
+        run: |
+          xcodebuild \
+            -workspace Olvid.xcworkspace \
+            -scheme ObvMessengerTests \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            ENABLE_APP_INTENTS_METADATA_GENERATION=NO \
+            EXCLUDED_ARCHS="$SIMULATOR_EXCLUDED_ARCHS" \
+            test

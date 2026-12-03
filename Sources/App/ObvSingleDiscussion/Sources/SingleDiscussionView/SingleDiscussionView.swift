@@ -18,6 +18,8 @@
  */
 
 import SwiftUI
+import UIKit
+import Combine
 import CoreData
 import ObvAppTypes
 import ObvDesignSystem
@@ -457,6 +459,10 @@ public struct SingleDiscussionView: View {
     private let composeBar: AnyView
 
     @State private var streamedModel: Model?
+
+    @State private var wallpaperData: Data? = nil
+    @State private var wallpaperDataDiscussionIdentifier: String? = nil
+    @State private var wallpaperReloadID = UUID()
 
     /// Who the reader is talking to, as its own stream reports it. Nil until it has said anything, and until then the seed stands. See ``DiscussionHeader``.
     @State private var streamedHeader: DiscussionHeader?
@@ -1715,6 +1721,7 @@ public struct SingleDiscussionView: View {
                     initialCellModels: initialValues.cellModels,
                     // The entry alone reads this; see the setting in `ObvMessengerSettings.Interface`.
                     newMessages: model.newMessages,
+                    wallpaperData: wallpaperDataDiscussionIdentifier == discussionIdentifier.description ? wallpaperData : nil,
                     sentenceSayingTheDiscussionIsEndToEndEncrypted: initialValues.sentenceSayingTheDiscussionIsEndToEndEncrypted,
                     dataSource: dataSources.cellViewDataSource,
                     actions: actions,
@@ -1757,6 +1764,18 @@ public struct SingleDiscussionView: View {
         .environment(\.elasticScrolling, initialValues.elasticScrolling)
         .environment(\.whenTheScreenHasFinishedArriving, whenTheScreenHasFinishedArriving)
         // The search itself: a fetch, once the typing pauses. See ``looksForWhatIsBeingTyped(_:)``.
+        .task(id: "\(discussionIdentifier.description)-\(wallpaperReloadID.uuidString)") {
+            // The displayed data is paired with its discussion identifier below, so a
+            // previous chat's wallpaper is hidden as soon as the identifier changes.
+            let loadedData = await DiscussionWallpaperStore.loadData(for: discussionIdentifier)
+            guard !Task.isCancelled else { return }
+            wallpaperData = loadedData
+            wallpaperDataDiscussionIdentifier = discussionIdentifier.description
+        }
+        .onReceive(NotificationCenter.default.publisher(for: DiscussionWallpaperStore.didChangeNotification)) { notification in
+            guard notification.userInfo?[DiscussionWallpaperStore.discussionIdentifierUserInfoKey] as? String == discussionIdentifier.description else { return }
+            wallpaperReloadID = UUID()
+        }
         .task(id: search.words) { await looksForWhatIsBeingTyped(search.words) }
         // Takes the reader to the result they are on — when the results first arrive, and then each time they step to another.
         //
