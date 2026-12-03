@@ -27,9 +27,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         shell: bash
         run: |
           set -euo pipefail
+
+          latest_head="$(gh api "repos/${GH_REPO}/commits/feature/chat-wallpapers" --jq .sha)"
+          if [[ "$latest_head" != "$HEAD_SHA" ]]; then
+            echo "Skipping stale run $RUN_ID: branch HEAD is $latest_head, run HEAD was $HEAD_SHA."
+            exit 0
+          fi
 
           jobs_json="$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}/jobs?per_page=100")"
           unstarted_jobs="$(jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0)] | length' <<<"$jobs_json")"
