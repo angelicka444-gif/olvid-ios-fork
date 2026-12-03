@@ -42,7 +42,7 @@ jobs:
           if [[ "$(uname -m)" == "x86_64" ]]; then
             echo "SIMULATOR_EXCLUDED_ARCHS=arm64" >> "$GITHUB_ENV"
           else
-            echo "SIMULATOR_EXCLUDED_ARCHS="$SIMULATOR_EXCLUDED_ARCHS"" >> "$GITHUB_ENV"
+            echo "SIMULATOR_EXCLUDED_ARCHS=x86_64" >> "$GITHUB_ENV"
           fi
           echo "Simulator excluded architecture: $(uname -m)"
 
