@@ -135,6 +135,42 @@ struct DiscussionWallpaperStoreTests {
     }
 
     @Test
+    func imageProcessorHonorsCancellationBeforeStarting() async {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(
+                data: nil,
+                width: 2,
+                height: 2,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let image = context.makeImage() else {
+            Issue.record("Could not create the cancellation test image")
+            return
+        }
+
+        let input = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(input, "public.jpeg" as CFString, 1, nil) else {
+            Issue.record("Could not create the cancellation test JPEG")
+            return
+        }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else {
+            Issue.record("Could not encode the cancellation test JPEG")
+            return
+        }
+
+        let task = Task {
+            withUnsafeCurrentTask { currentTask in
+                currentTask?.cancel()
+            }
+            return await DiscussionWallpaperStore.makeJPEGData(from: input as Data)
+        }
+        #expect(await task.value == nil)
+    }
+
+    @Test
     func imageProcessorRejectsInvalidData() async {
         let result = await DiscussionWallpaperStore.makeJPEGData(from: Data([0x00, 0x01, 0x02]))
         #expect(result == nil)

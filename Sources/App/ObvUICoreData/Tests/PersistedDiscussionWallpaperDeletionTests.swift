@@ -1,0 +1,125 @@
+/*
+ *  Olvid for iOS
+ *  Copyright © 2019-2026 Olvid SAS
+ *
+ *  This file is part of Olvid for iOS.
+ *
+ *  Olvid is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU Affero General Public License, version 3,
+ *  as published by the Free Software Foundation.
+ *
+ *  Olvid is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU Affero General Public License for more details.
+ *
+ *  You should have received a copy of the GNU Affero General Public License
+ *  along with Olvid.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import XCTest
+import CoreData
+import ObvCrypto
+import ObvTypes
+import ObvAppTypes
+@testable import ObvUICoreData
+
+
+final class PersistedDiscussionWallpaperDeletionTests: XCTestCase {
+
+    func testWallpaperIsKeptOnRollbackAndRemovedAfterDiscussionDeletionIsSaved() async throws {
+        let modelContext = try FetchedResultsControllerSortDescriptorTests.makeInMemoryObvMessengerContext()
+        let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
+        context.persistentStoreCoordinator = modelContext.persistentStoreCoordinator
+
+        let discussionIdentifier = try await context.perform {
+            let identifier = try Self.makeOneToOneDiscussion(in: context)
+            try context.save()
+            return identifier
+        }
+
+        let wallpaper = Data([0xFF, 0xD8, 0xFF, 0x42])
+        try await DiscussionWallpaperStore.save(wallpaper, for: discussionIdentifier)
+
+        // A rolled-back Core Data deletion must not remove the corresponding file.
+        try await context.perform {
+            guard let discussion = try PersistedDiscussion.getPersistedDiscussion(
+                discussionIdentifier: discussionIdentifier,
+                within: context) else {
+                throw TestError.discussionNotFound
+            }
+            try discussion.deletePersistedDiscussionFromDatabase()
+            context.rollback()
+        }
+        let wallpaperAfterRollback = await DiscussionWallpaperStore.loadData(for: discussionIdentifier)
+        XCTAssertEqual(wallpaperAfterRollback, wallpaper)
+
+        // The didSave hook performs the filesystem cleanup asynchronously.
+        try await context.perform {
+            guard let discussion = try PersistedDiscussion.getPersistedDiscussion(
+                discussionIdentifier: discussionIdentifier,
+                within: context) else {
+                throw TestError.discussionNotFound
+            }
+            try discussion.deletePersistedDiscussionFromDatabase()
+            try context.save()
+        }
+
+        for _ in 0..<100 {
+            if await DiscussionWallpaperStore.loadData(for: discussionIdentifier) == nil {
+                break
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let wallpaperAfterDeletion = await DiscussionWallpaperStore.loadData(for: discussionIdentifier)
+        XCTAssertNil(wallpaperAfterDeletion)
+    }
+
+    private static func makeOneToOneDiscussion(in context: NSManagedObjectContext) throws -> ObvDiscussionIdentifier {
+        let ownedDetails = try ObvIdentityCoreDetails(
+            firstName: "Wallpaper",
+            lastName: "Owner",
+            company: nil,
+            position: nil,
+            signedUserDetails: nil)
+        let ownedIdentity = ObvOwnedIdentity(
+            cryptoId: FetchedResultsControllerSortDescriptorTests.ownedCryptoId,
+            publishedIdentityDetails: ObvIdentityDetails(coreDetails: ownedDetails, photoURL: nil),
+            isActive: true,
+            isKeycloakManaged: false)
+        let persistedOwnedIdentity = try XCTUnwrap(PersistedObvOwnedIdentity(
+            ownedIdentity: ownedIdentity,
+            isRestoringSyncSnapshotOrBackup: true,
+            within: context))
+
+        let contactDetails = try ObvIdentityCoreDetails(
+            firstName: "Wallpaper",
+            lastName: "Contact",
+            company: nil,
+            position: nil,
+            signedUserDetails: nil)
+        let contactIdentity = ObvContactIdentity(
+            contactCryptoId: FetchedResultsControllerSortDescriptorTests.contactCryptoId,
+            trustedIdentityDetails: ObvIdentityDetails(coreDetails: contactDetails, photoURL: nil),
+            publishedIdentityDetails: nil,
+            ownedCryptoId: FetchedResultsControllerSortDescriptorTests.ownedCryptoId,
+            isCertifiedByOwnKeycloak: false,
+            isActive: true,
+            isRevokedAsCompromised: false,
+            isOneToOne: true,
+            wasRecentlyOnline: false)
+        let persistedContact = try persistedOwnedIdentity.addOrUpdateContact(
+            with: contactIdentity,
+            isRestoringSyncSnapshotOrBackup: false).contact
+        let discussion = try PersistedOneToOneDiscussion.createPersistedOneToOneDiscussion(
+            for: persistedContact,
+            status: .active,
+            isRestoringSyncSnapshotOrBackup: true)
+        return try discussion.discussionIdentifier
+    }
+
+    private enum TestError: Error {
+        case discussionNotFound
+    }
+
+}

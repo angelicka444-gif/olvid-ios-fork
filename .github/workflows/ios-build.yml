@@ -76,6 +76,19 @@ jobs:
             EXCLUDED_ARCHS=x86_64 \
             test
 
+      - name: Run ObvUICoreData unit tests
+        timeout-minutes: 12
+        run: |
+          xcodebuild \
+            -workspace Olvid.xcworkspace \
+            -scheme ObvUICoreData \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            EXCLUDED_ARCHS=x86_64 \
+            test
+
       - name: Run app unit tests
         timeout-minutes: 12
         run: |
