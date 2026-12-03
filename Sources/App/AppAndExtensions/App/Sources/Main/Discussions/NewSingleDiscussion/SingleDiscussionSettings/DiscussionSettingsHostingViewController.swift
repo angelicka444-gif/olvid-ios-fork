@@ -749,6 +749,7 @@ private struct DiscussionWallpaperSettingsSection: View {
     @State private var pendingImage: UIImage? = nil
     @State private var pendingJPEGData: Data? = nil
     @State private var isSaving = false
+    @State private var wallpaperRevision = 0
     @State private var errorMessage: String? = nil
 
     var body: some View {
@@ -822,8 +823,9 @@ private struct DiscussionWallpaperSettingsSection: View {
 
     @MainActor
     private func loadCurrentWallpaper() async {
+        let revisionAtStart = wallpaperRevision
         let image = await DiscussionWallpaperStore.loadImage(for: discussionIdentifier)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, revisionAtStart == wallpaperRevision else { return }
         currentImage = image
     }
 
@@ -891,6 +893,7 @@ private struct DiscussionWallpaperSettingsSection: View {
 
         do {
             try await DiscussionWallpaperStore.save(jpegData, for: discussionIdentifier)
+            wallpaperRevision += 1
             currentImage = image
             pendingImage = nil
             pendingJPEGData = nil
@@ -926,6 +929,7 @@ private struct DiscussionWallpaperSettingsSection: View {
             defer { isSaving = false }
             do {
                 try await DiscussionWallpaperStore.remove(for: discussionIdentifier)
+                wallpaperRevision += 1
                 currentImage = nil
             } catch {
                 errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_SAVE", comment: "")
