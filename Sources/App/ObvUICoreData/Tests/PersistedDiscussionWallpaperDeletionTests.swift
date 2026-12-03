@@ -105,7 +105,8 @@ final class PersistedDiscussionWallpaperDeletionTests: XCTestCase {
 
         let wallpaper = Data([0xFF, 0xD8, 0xFF, 0x55])
         try await DiscussionWallpaperStore.save(wallpaper, for: fixture.0)
-        XCTAssertEqual(await DiscussionWallpaperStore.loadData(for: fixture.0), wallpaper)
+        let savedWallpaper = await DiscussionWallpaperStore.loadData(for: fixture.0)
+        XCTAssertEqual(savedWallpaper, wallpaper)
 
         try await context.perform {
             guard let objectIDURL = URL(string: fixture.1),
