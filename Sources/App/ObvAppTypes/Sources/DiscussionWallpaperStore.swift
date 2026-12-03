@@ -44,7 +44,9 @@ private actor DiscussionWallpaperFileAccess {
         var mutableDirectoryURL = directoryURL
         try mutableDirectoryURL.setResourceValues(resourceValues)
 
-        try data.write(to: fileURL, options: .atomic)
+        // Wallpapers can contain sensitive personal photos. Protect the file at rest
+        // and make it unavailable while the device is locked.
+        try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
     }
 
     func remove(at fileURL: URL) throws {
@@ -115,6 +117,8 @@ public enum DiscussionWallpaperStore {
     /// Downsamples and normalizes a selected image without doing ImageIO or JPEG
     /// encoding work on the caller's executor.
     public static func makeJPEGData(from data: Data) async -> Data? {
+        guard !Task.isCancelled else { return nil }
+
         let processingTask = Task.detached(priority: .userInitiated) { () -> Data? in
             guard !Task.isCancelled,
                   let source = CGImageSourceCreateWithData(data as CFData, nil) else {

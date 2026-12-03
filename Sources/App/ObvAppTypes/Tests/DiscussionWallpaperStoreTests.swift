@@ -83,8 +83,8 @@ struct DiscussionWallpaperStoreTests {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         guard let context = CGContext(
                 data: nil,
-                width: 4096,
-                height: 64,
+                width: 3840,
+                height: 2160,
                 bitsPerComponent: 8,
                 bytesPerRow: 0,
                 space: colorSpace,
@@ -118,6 +118,20 @@ struct DiscussionWallpaperStoreTests {
         #expect(processedImage.width <= 2048)
         #expect(processedImage.height <= 2048)
         #expect(processedImage.width == 2048)
+        #expect(processedImage.height == 1152)
+    }
+
+    @Test
+    func removingAnAlreadyRemovedWallpaperIsSafe() async throws {
+        let ownedCryptoId = Self.cryptoIds[0]
+        let contactCryptoId = Self.cryptoIds[1]
+        let discussion = ObvDiscussionIdentifier.oneToOne(
+            id: ObvContactIdentifier(contactCryptoId: contactCryptoId, ownedCryptoId: ownedCryptoId))
+
+        try await DiscussionWallpaperStore.remove(for: discussion)
+        #expect(await DiscussionWallpaperStore.loadData(for: discussion) == nil)
+        try await DiscussionWallpaperStore.remove(for: discussion)
+        #expect(await DiscussionWallpaperStore.loadData(for: discussion) == nil)
     }
 
     @Test

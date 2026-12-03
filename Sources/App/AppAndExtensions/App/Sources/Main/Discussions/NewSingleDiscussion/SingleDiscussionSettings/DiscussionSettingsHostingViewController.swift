@@ -719,11 +719,37 @@ private struct DiscussionWallpaperSettingsSection: View {
 
     @State private var selectedPhoto: PhotosPickerItem? = nil
     @State private var currentImage: UIImage? = nil
+    @State private var pendingImage: UIImage? = nil
+    @State private var pendingJPEGData: Data? = nil
+    @State private var isSaving = false
     @State private var errorMessage: String? = nil
 
     var body: some View {
         Section {
-            if let currentImage {
+            if let pendingImage {
+                VStack(alignment: .leading, spacing: 10) {
+                    Image(uiImage: pendingImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 180)
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .accessibilityLabel(Text("CHAT_BACKGROUND_CURRENT_IMAGE"))
+
+                    HStack {
+                        Button(CommonString.Word.Update) {
+                            Task { await applyPendingWallpaper() }
+                        }
+                        .disabled(isSaving || pendingJPEGData == nil)
+
+                        Button(role: .cancel, action: discardPendingWallpaper) {
+                            Text(CommonString.Word.Discard)
+                        }
+                        .disabled(isSaving)
+                    }
+                }
+            } else if let currentImage {
                 Image(uiImage: currentImage)
                     .resizable()
                     .scaledToFill()
@@ -738,11 +764,13 @@ private struct DiscussionWallpaperSettingsSection: View {
                 Label(currentImage == nil ? LocalizedStringKey("CHAT_BACKGROUND_CHOOSE") : LocalizedStringKey("CHAT_BACKGROUND_CHANGE"),
                       systemImage: "photo")
             }
+            .disabled(isSaving)
 
             if currentImage != nil {
                 Button(role: .destructive, action: removeWallpaper) {
                     Label("CHAT_BACKGROUND_RESTORE", systemImage: "trash")
                 }
+                .disabled(isSaving)
             }
         } header: {
             Text("CHAT_APPEARANCE")
@@ -754,7 +782,7 @@ private struct DiscussionWallpaperSettingsSection: View {
         }
         .task(id: selectedPhoto) {
             guard let selectedPhoto else { return }
-            await importWallpaper(from: selectedPhoto)
+            await prepareWallpaperPreview(from: selectedPhoto)
         }
         .alert("CHAT_BACKGROUND_ERROR_TITLE", isPresented: Binding(
             get: { errorMessage != nil },
@@ -773,7 +801,10 @@ private struct DiscussionWallpaperSettingsSection: View {
     }
 
     @MainActor
-    private func importWallpaper(from selection: PhotosPickerItem) async {
+    private func prepareWallpaperPreview(from selection: PhotosPickerItem) async {
+        pendingImage = nil
+        pendingJPEGData = nil
+
         let loadedData: Data?
         do {
             loadedData = try await selection.loadTransferable(type: Data.self)
@@ -783,18 +814,15 @@ private struct DiscussionWallpaperSettingsSection: View {
                 return
             }
             errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_UNREADABLE", comment: "")
-            selectedPhoto = nil
+            clearSelectionIfCurrent(selection)
             return
         }
+
         guard !Task.isCancelled else {
             clearSelectionIfCurrent(selection)
             return
         }
         guard let originalData = loadedData else {
-            guard !Task.isCancelled else {
-                clearSelectionIfCurrent(selection)
-                return
-            }
             errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_UNREADABLE", comment: "")
             clearSelectionIfCurrent(selection)
             return
@@ -813,21 +841,38 @@ private struct DiscussionWallpaperSettingsSection: View {
             return
         }
 
+        // Importing only prepares a preview. The current wallpaper remains untouched
+        // until the user explicitly confirms the change.
+        pendingJPEGData = jpegData
+        pendingImage = image
+        clearSelectionIfCurrent(selection)
+    }
+
+    @MainActor
+    private func applyPendingWallpaper() async {
+        guard !isSaving,
+              let jpegData = pendingJPEGData,
+              let image = pendingImage else {
+            return
+        }
+
+        isSaving = true
+        defer { isSaving = false }
+
         do {
             try await DiscussionWallpaperStore.save(jpegData, for: discussionIdentifier)
-            guard !Task.isCancelled else {
-                clearSelectionIfCurrent(selection)
-                return
-            }
             currentImage = image
+            pendingImage = nil
+            pendingJPEGData = nil
         } catch {
-            guard !Task.isCancelled else {
-                clearSelectionIfCurrent(selection)
-                return
-            }
             errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_SAVE", comment: "")
         }
-        clearSelectionIfCurrent(selection)
+    }
+
+    private func discardPendingWallpaper() {
+        selectedPhoto = nil
+        pendingImage = nil
+        pendingJPEGData = nil
     }
 
     private func clearSelectionIfCurrent(_ selection: PhotosPickerItem) {
@@ -836,11 +881,19 @@ private struct DiscussionWallpaperSettingsSection: View {
         }
     }
 
+    @MainActor
     private func removeWallpaper() {
-        // Restoring the default background is the latest user action: cancel any
-        // in-flight photo import so it cannot save a replacement after this removal.
+        guard !isSaving else { return }
+
+        // Do not allow reset to race an in-flight save. The save operation is
+        // disabled while applying, and an uncommitted preview can be discarded.
         selectedPhoto = nil
-        Task {
+        pendingImage = nil
+        pendingJPEGData = nil
+        isSaving = true
+
+        Task { @MainActor in
+            defer { isSaving = false }
             do {
                 try await DiscussionWallpaperStore.remove(for: discussionIdentifier)
                 currentImage = nil
