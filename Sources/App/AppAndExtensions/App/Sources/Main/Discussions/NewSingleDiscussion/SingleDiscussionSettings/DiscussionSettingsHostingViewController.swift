@@ -19,10 +19,12 @@
 
 import CoreData
 import Combine
+import CoreTransferable
 import ImageIO
 import OSLog
 import PhotosUI
 import UIKit
+import UniformTypeIdentifiers
 import SwiftUI
 import ObvUI
 import ObvUICoreData
@@ -713,6 +715,31 @@ fileprivate struct DiscussionExpirationSettingsView: View {
 
 
 
+private final class WallpaperPhotoFile: Transferable, @unchecked Sendable {
+
+    let url: URL
+
+    init(url: URL) {
+        self.url = url
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { received in
+            let fileExtension = received.file.pathExtension.isEmpty ? "image" : received.file.pathExtension
+            let destination = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString)
+                .appendingPathExtension(fileExtension)
+            try FileManager.default.copyItem(at: received.file, to: destination)
+            return WallpaperPhotoFile(url: destination)
+        }
+    }
+}
+
+
 private struct DiscussionWallpaperSettingsSection: View {
 
     let discussionIdentifier: ObvDiscussionIdentifier
@@ -805,9 +832,10 @@ private struct DiscussionWallpaperSettingsSection: View {
         pendingImage = nil
         pendingJPEGData = nil
 
-        let loadedData: Data?
+        let selectedFile: WallpaperPhotoFile?
         do {
-            loadedData = try await selection.loadTransferable(type: Data.self)
+            // FileRepresentation avoids loading the entire original photo into Data.
+            selectedFile = try await selection.loadTransferable(type: WallpaperPhotoFile.self)
         } catch {
             guard !Task.isCancelled else {
                 clearSelectionIfCurrent(selection)
@@ -818,17 +846,19 @@ private struct DiscussionWallpaperSettingsSection: View {
             return
         }
 
-        guard !Task.isCancelled else {
-            clearSelectionIfCurrent(selection)
-            return
-        }
-        guard let originalData = loadedData else {
+        guard let selectedFile else {
+            guard !Task.isCancelled else {
+                clearSelectionIfCurrent(selection)
+                return
+            }
             errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_UNREADABLE", comment: "")
             clearSelectionIfCurrent(selection)
             return
         }
 
-        guard let jpegData = await DiscussionWallpaperStore.makeJPEGData(from: originalData),
+        // WallpaperPhotoFile removes its copied temporary file when this method releases it.
+        guard !Task.isCancelled,
+              let jpegData = await DiscussionWallpaperStore.makeJPEGData(from: selectedFile.url),
               !Task.isCancelled,
               let image = await DiscussionWallpaperStore.makeUIImage(from: jpegData),
               !Task.isCancelled else {

@@ -19,9 +19,10 @@
 
 import Foundation
 import CoreGraphics
+import Dispatch
 import ImageIO
 import Testing
-import ObvAppTypes
+@testable import ObvAppTypes
 import ObvTypes
 import ObvCrypto
 
@@ -105,8 +106,14 @@ struct DiscussionWallpaperStoreTests {
             return
         }
 
-        guard let output = await DiscussionWallpaperStore.makeJPEGData(from: input as Data) else {
-            Issue.record("The image processor rejected a valid JPEG")
+        let sourceURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("jpg")
+        try (input as Data).write(to: sourceURL, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: sourceURL) }
+
+        guard let output = await DiscussionWallpaperStore.makeJPEGData(from: sourceURL) else {
+            Issue.record("The URL-based image processor rejected a valid JPEG")
             return
         }
         guard let source = CGImageSourceCreateWithData(output as CFData, nil),
@@ -167,6 +174,61 @@ struct DiscussionWallpaperStoreTests {
             }
             return await DiscussionWallpaperStore.makeJPEGData(from: input as Data)
         }
+        #expect(await task.value == nil)
+    }
+
+    @Test
+    func imageProcessorPropagatesCancellationAfterWorkerStarts() async throws {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(
+                data: nil,
+                width: 3840,
+                height: 2160,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let image = context.makeImage() else {
+            Issue.record("Could not create the in-flight cancellation fixture")
+            return
+        }
+
+        let input = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(input, "public.jpeg" as CFString, 1, nil) else {
+            Issue.record("Could not create the in-flight cancellation JPEG")
+            return
+        }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else {
+            Issue.record("Could not encode the in-flight cancellation JPEG")
+            return
+        }
+
+        let sourceURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("jpg")
+        try (input as Data).write(to: sourceURL, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: sourceURL) }
+
+        let workerStarted = DispatchSemaphore(value: 0)
+        let allowWorkerToContinue = DispatchSemaphore(value: 0)
+        let task = Task {
+            await DiscussionWallpaperStore.makeJPEGData(from: sourceURL) {
+                workerStarted.signal()
+                allowWorkerToContinue.wait()
+            }
+        }
+
+        guard workerStarted.wait(timeout: .now() + 5) == .success else {
+            task.cancel()
+            allowWorkerToContinue.signal()
+            Issue.record("The image-processing worker did not start")
+            _ = await task.value
+            return
+        }
+
+        task.cancel()
+        allowWorkerToContinue.signal()
         #expect(await task.value == nil)
     }
 

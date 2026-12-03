@@ -77,6 +77,11 @@ public enum DiscussionWallpaperStore {
         case applicationSupportDirectoryUnavailable
     }
 
+    private enum ImageSource: Sendable {
+        case data(Data)
+        case url(URL)
+    }
+
     public static func loadData(for discussionIdentifier: ObvDiscussionIdentifier) async -> Data? {
         guard let directoryURL = wallpaperDirectoryURL() else { return nil }
         let url = fileURL(for: discussionIdentifier, in: directoryURL)
@@ -117,11 +122,42 @@ public enum DiscussionWallpaperStore {
     /// Downsamples and normalizes a selected image without doing ImageIO or JPEG
     /// encoding work on the caller's executor.
     public static func makeJPEGData(from data: Data) async -> Data? {
+        await makeJPEGData(from: .data(data), processingDidStart: nil)
+    }
+
+    /// Processes a picker-provided file URL without first materializing the full original
+    /// image in memory. ImageIO creates only the downsampled thumbnail.
+    public static func makeJPEGData(from url: URL) async -> Data? {
+        await makeJPEGData(from: .url(url), processingDidStart: nil)
+    }
+
+    // Internal overload used to deterministically verify cancellation after the detached
+    // worker has started. Production callers use the public URL overload above.
+    static func makeJPEGData(
+        from url: URL,
+        processingDidStart: @escaping @Sendable () -> Void
+    ) async -> Data? {
+        await makeJPEGData(from: .url(url), processingDidStart: processingDidStart)
+    }
+
+    private static func makeJPEGData(
+        from input: ImageSource,
+        processingDidStart: (@Sendable () -> Void)?
+    ) async -> Data? {
         guard !Task.isCancelled else { return nil }
 
         let processingTask = Task.detached(priority: .userInitiated) { () -> Data? in
-            guard !Task.isCancelled,
-                  let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            processingDidStart?()
+
+            let source: CGImageSource?
+            switch input {
+            case .data(let data):
+                source = CGImageSourceCreateWithData(data as CFData, nil)
+            case .url(let url):
+                source = CGImageSourceCreateWithURL(url as CFURL, nil)
+            }
+
+            guard !Task.isCancelled, let source else {
                 return nil
             }
 

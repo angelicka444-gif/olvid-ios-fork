@@ -82,6 +82,51 @@ final class PersistedDiscussionWallpaperDeletionTests: XCTestCase {
         XCTAssertNil(wallpaperAfterDeletion)
     }
 
+    func testWallpaperIsRemovedWhenOwnedIdentityCascadeDeletesDiscussion() async throws {
+        let modelContext = try FetchedResultsControllerSortDescriptorTests.makeInMemoryObvMessengerContext()
+        let model = try XCTUnwrap(modelContext.persistentStoreCoordinator?.managedObjectModel)
+        let coordinator = NSPersistentStoreCoordinator(managedObjectModel: model)
+        try coordinator.addPersistentStore(
+            ofType: NSInMemoryStoreType,
+            configurationName: nil,
+            at: nil,
+            options: nil)
+        let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
+        context.persistentStoreCoordinator = coordinator
+
+        let fixture = try await context.perform {
+            let identifier = try Self.makeOneToOneDiscussion(in: context)
+            let request = NSFetchRequest<PersistedObvOwnedIdentity>(
+                entityName: PersistedObvOwnedIdentity.entityName)
+            let ownedIdentity = try XCTUnwrap(context.fetch(request).first)
+            try context.save()
+            return (identifier, ownedIdentity.objectID.uriRepresentation().absoluteString)
+        }
+
+        let wallpaper = Data([0xFF, 0xD8, 0xFF, 0x55])
+        try await DiscussionWallpaperStore.save(wallpaper, for: fixture.0)
+        XCTAssertEqual(await DiscussionWallpaperStore.loadData(for: fixture.0), wallpaper)
+
+        try await context.perform {
+            guard let objectIDURL = URL(string: fixture.1),
+                  let objectID = context.persistentStoreCoordinator?.managedObjectID(forURIRepresentation: objectIDURL),
+                  let ownedIdentity = try context.existingObject(with: objectID) as? PersistedObvOwnedIdentity else {
+                throw TestError.ownedIdentityNotFound
+            }
+            try ownedIdentity.delete()
+            try context.save()
+        }
+
+        for _ in 0..<100 {
+            if await DiscussionWallpaperStore.loadData(for: fixture.0) == nil {
+                break
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let wallpaperAfterCascadeDeletion = await DiscussionWallpaperStore.loadData(for: fixture.0)
+        XCTAssertNil(wallpaperAfterCascadeDeletion)
+    }
+
     private static func makeOneToOneDiscussion(in context: NSManagedObjectContext) throws -> ObvDiscussionIdentifier {
         let ownedDetails = try ObvIdentityCoreDetails(
             firstName: "Wallpaper",
@@ -127,6 +172,7 @@ final class PersistedDiscussionWallpaperDeletionTests: XCTestCase {
 
     private enum TestError: Error {
         case discussionNotFound
+        case ownedIdentityNotFound
     }
 
 }
