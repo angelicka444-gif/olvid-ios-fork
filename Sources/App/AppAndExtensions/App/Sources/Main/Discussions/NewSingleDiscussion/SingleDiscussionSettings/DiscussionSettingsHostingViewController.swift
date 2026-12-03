@@ -733,8 +733,16 @@ private final class WallpaperPhotoFile: Transferable, @unchecked Sendable {
             let destination = FileManager.default.temporaryDirectory
                 .appendingPathComponent(UUID().uuidString)
                 .appendingPathExtension(fileExtension)
-            try FileManager.default.copyItem(at: received.file, to: destination)
-            return WallpaperPhotoFile(url: destination)
+            do {
+                try FileManager.default.copyItem(at: received.file, to: destination)
+                try FileManager.default.setAttributes(
+                    [.protectionKey: FileProtectionType.complete],
+                    ofItemAtPath: destination.path)
+                return WallpaperPhotoFile(url: destination)
+            } catch {
+                try? FileManager.default.removeItem(at: destination)
+                throw error
+            }
         }
     }
 }

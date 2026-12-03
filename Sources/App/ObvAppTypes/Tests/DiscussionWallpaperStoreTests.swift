@@ -30,17 +30,21 @@ import ObvCrypto
 @Suite(.serialized)
 struct DiscussionWallpaperStoreTests {
 
-    private static let identitiesAsURLs: [URL] = [
-        URL(string: "https://invitation.olvid.io/#AwAAAIAAAAAAXmh0dHBzOi8vc2VydmVyLmRldi5vbHZpZC5pbwAA1-NJhAuO742VYzS5WXQnM3ACnlxX_ZTYt9BUHrotU2UBA_FlTxBTrcgXN9keqcV4-LOViz3UtdEmTZppHANX3JYAAAAAGEFsaWNlIFdvcmsgKENFTyBAIE9sdmlkKQ==")!,
-        URL(string: "https://invitation.olvid.io/#AwAAAHAAAAAAXmh0dHBzOi8vc2VydmVyLmRldi5vbHZpZC5pbwAAVZx8aqikpCe4h3ayCwgKBf-2nDwz-a6vxUo3-ep5azkBUjimUf3J--GXI8WTc2NIysQbw5fxmsY9TpjnDsZMW-AAAAAACEJvYiBXb3Jr")!,
-    ]
-
-    private static let cryptoIds = identitiesAsURLs.map { ObvURLIdentity(urlRepresentation: $0)!.cryptoId }
+    private static func makeCryptoIds() throws -> [ObvCryptoId] {
+        let identityURLs = try [
+            #require(URL(string: "https://invitation.olvid.io/#AwAAAIAAAAAAXmh0dHBzOi8vc2VydmVyLmRldi5vbHZpZC5pbwAA1-NJhAuO742VYzS5WXQnM3ACnlxX_ZTYt9BUHrotU2UBA_FlTxBTrcgXN9keqcV4-LOViz3UtdEmTZppHANX3JYAAAAAGEFsaWNlIFdvcmsgKENFTyBAIE9sdmlkKQ==")),
+            #require(URL(string: "https://invitation.olvid.io/#AwAAAHAAAAAAXmh0dHBzOi8vc2VydmVyLmRldi5vbHZpZC5pbwAAVZx8aqikpCe4h3ayCwgKBf-2nDwz-a6vxUo3-ep5azkBUjimUf3J--GXI8WTc2NIysQbw5fxmsY9TpjnDsZMW-AAAAAACEJvYiBXb3Jr")),
+        ]
+        return try identityURLs.map { url in
+            try #require(ObvURLIdentity(urlRepresentation: url)).cryptoId
+        }
+    }
 
     @Test
     func wallpapersAreIsolatedPersistedAndRemovedPerDiscussion() async throws {
-        let ownedCryptoId = Self.cryptoIds[0]
-        let contactCryptoId = Self.cryptoIds[1]
+        let cryptoIds = try Self.makeCryptoIds()
+        let ownedCryptoId = cryptoIds[0]
+        let contactCryptoId = cryptoIds[1]
 
         let oneToOne = ObvDiscussionIdentifier.oneToOne(
             id: ObvContactIdentifier(contactCryptoId: contactCryptoId, ownedCryptoId: ownedCryptoId))
@@ -131,8 +135,9 @@ struct DiscussionWallpaperStoreTests {
 
     @Test
     func removingAnAlreadyRemovedWallpaperIsSafe() async throws {
-        let ownedCryptoId = Self.cryptoIds[0]
-        let contactCryptoId = Self.cryptoIds[1]
+        let cryptoIds = try Self.makeCryptoIds()
+        let ownedCryptoId = cryptoIds[0]
+        let contactCryptoId = cryptoIds[1]
         let discussion = ObvDiscussionIdentifier.oneToOne(
             id: ObvContactIdentifier(contactCryptoId: contactCryptoId, ownedCryptoId: ownedCryptoId))
 

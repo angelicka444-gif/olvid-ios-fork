@@ -152,6 +152,7 @@ public enum DiscussionWallpaperStore {
 
         let processingTask = Task.detached(priority: .userInitiated) { () -> Data? in
             processingDidStart?()
+            guard !Task.isCancelled else { return nil }
 
             let source: CGImageSource?
             switch input {
@@ -236,6 +237,7 @@ public enum DiscussionWallpaperStore {
             decodingTask.cancel()
         }
 
+        guard !Task.isCancelled else { return nil }
         return decodedImage.map { UIImage(cgImage: $0.image) }
     }
 

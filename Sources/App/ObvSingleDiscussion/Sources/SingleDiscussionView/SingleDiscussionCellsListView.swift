@@ -75,7 +75,9 @@ private struct ConversationWallpaperBackground: View {
                 image = nil
                 return
             }
-            image = await DiscussionWallpaperStore.makeUIImage(from: imageData)
+            let decodedImage = await DiscussionWallpaperStore.makeUIImage(from: imageData)
+            guard !Task.isCancelled else { return }
+            image = decodedImage
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
