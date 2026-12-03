@@ -2897,7 +2897,7 @@ extension PersistedObvOwnedIdentity {
                     do {
                         try await DiscussionWallpaperStore.remove(for: discussionIdentifier)
                     } catch {
-                        Self.logger.error("Could not remove wallpaper for a deleted owned identity: \\(error)")
+                        Self.logger.error("Could not remove wallpaper for a deleted owned identity: \(error)")
                     }
                 }
             }

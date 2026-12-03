@@ -108,6 +108,20 @@ final class PersistedDiscussionWallpaperDeletionTests: XCTestCase {
         let savedWallpaper = await DiscussionWallpaperStore.loadData(for: fixture.0)
         XCTAssertEqual(savedWallpaper, wallpaper)
 
+        // Rolling back deletion of the owning profile must retain every discussion wallpaper.
+        try await context.perform {
+            guard let objectIDURL = URL(string: fixture.1),
+                  let objectID = context.persistentStoreCoordinator?.managedObjectID(forURIRepresentation: objectIDURL),
+                  let ownedIdentity = try context.existingObject(with: objectID) as? PersistedObvOwnedIdentity else {
+                throw TestError.ownedIdentityNotFound
+            }
+            try ownedIdentity.delete()
+            context.rollback()
+        }
+        let wallpaperAfterProfileRollback = await DiscussionWallpaperStore.loadData(for: fixture.0)
+        XCTAssertEqual(wallpaperAfterProfileRollback, wallpaper)
+
+        // Saving the profile deletion cascades to its discussion and then removes the local file.
         try await context.perform {
             guard let objectIDURL = URL(string: fixture.1),
                   let objectID = context.persistentStoreCoordinator?.managedObjectID(forURIRepresentation: objectIDURL),
