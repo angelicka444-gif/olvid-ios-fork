@@ -19,6 +19,7 @@
 
 import SwiftUI
 import UIKit
+import ObvAppTypes
 // For `OSSignposter`, which puts the entry on Instruments' Points of Interest track — see ``SingleDiscussionCellsListView/theEntryInInstruments``.
 import OSLog
 
