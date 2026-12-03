@@ -78,6 +78,7 @@ private struct ConversationWallpaperBackground: View {
             image = await DiscussionWallpaperStore.makeUIImage(from: imageData)
         }
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

@@ -29,8 +29,15 @@ final class PersistedDiscussionWallpaperDeletionTests: XCTestCase {
 
     func testWallpaperIsKeptOnRollbackAndRemovedAfterDiscussionDeletionIsSaved() async throws {
         let modelContext = try FetchedResultsControllerSortDescriptorTests.makeInMemoryObvMessengerContext()
+        let model = try XCTUnwrap(modelContext.persistentStoreCoordinator?.managedObjectModel)
+        let coordinator = NSPersistentStoreCoordinator(managedObjectModel: model)
+        try coordinator.addPersistentStore(
+            ofType: NSInMemoryStoreType,
+            configurationName: nil,
+            at: nil,
+            options: nil)
         let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
-        context.persistentStoreCoordinator = modelContext.persistentStoreCoordinator
+        context.persistentStoreCoordinator = coordinator
 
         let discussionIdentifier = try await context.perform {
             let identifier = try Self.makeOneToOneDiscussion(in: context)
