@@ -69,10 +69,12 @@ public final class PersistedObvOwnedIdentity: NSManagedObject, Identifiable, Obv
     @NSManaged public private(set) var contacts: Set<PersistedObvContactIdentity>
     @NSManaged public private(set) var invitations: Set<PersistedInvitation>
     @NSManaged public private(set) var devices: Set<PersistedObvOwnedDevice>
+    @NSManaged public private(set) var discussions: Set<PersistedDiscussion>
 
     // MARK: Variables
     
     private var ownedCryptoIdOnDeletion: ObvCryptoId?
+    private var discussionIdentifiersForWallpaperCleanupOnDeletion: [ObvDiscussionIdentifier] = []
     
     public var sortedDevices: [PersistedObvOwnedDevice] {
         devices.sorted { device1, device2 in
@@ -379,6 +381,10 @@ public final class PersistedObvOwnedIdentity: NSManagedObject, Identifiable, Obv
             throw ObvUICoreDataError.noContext
         }
         self.ownedCryptoIdOnDeletion = self.cryptoId
+        // Capture stable discussion identifiers before Core Data cascades the deletion
+        // and may nullify the inverse ownedIdentity relationship on child discussions.
+        self.discussionIdentifiersForWallpaperCleanupOnDeletion =
+            discussions.compactMap { try? $0.discussionIdentifier }
         context.delete(self)
     }
     
@@ -2815,6 +2821,7 @@ extension PersistedObvOwnedIdentity {
             changedKeys.removeAll()
             isInsertedWhileRestoringSyncSnapshot = false
             oldRawAPIPermissions = nil
+            discussionIdentifiersForWallpaperCleanupOnDeletion.removeAll()
         }
         
         guard !isInsertedWhileRestoringSyncSnapshot else {
@@ -2882,7 +2889,19 @@ extension PersistedObvOwnedIdentity {
             }
             
         } else {
-            
+
+            // The profile deletion cascades to its discussions. Their local wallpapers
+            // are not part of Core Data, so clean them up only after this context saved.
+            for discussionIdentifier in discussionIdentifiersForWallpaperCleanupOnDeletion {
+                Task {
+                    do {
+                        try await DiscussionWallpaperStore.remove(for: discussionIdentifier)
+                    } catch {
+                        Self.logger.error("Could not remove wallpaper for a deleted owned identity: \\(error)")
+                    }
+                }
+            }
+
             if let ownedCryptoIdOnDeletion {
                 Task { await PersistedObvOwnedIdentity.observersHolder.aPersistedObvOwnedIdentityWasDeleted(ownedCryptoId: ownedCryptoIdOnDeletion) }
             } else {
