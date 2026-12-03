@@ -49,9 +49,11 @@ private actor DiscussionWallpaperFileAccess {
         try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
     }
 
-    func remove(at fileURL: URL) throws {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+    @discardableResult
+    func remove(at fileURL: URL) throws -> Bool {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return false }
         try FileManager.default.removeItem(at: fileURL)
+        return true
     }
 
 }
@@ -115,8 +117,10 @@ public enum DiscussionWallpaperStore {
 
         let url = fileURL(for: discussionIdentifier, in: directoryURL)
         let identifierDescription = discussionIdentifier.description
-        try await fileAccess.remove(at: url)
-        await postDidChange(for: identifierDescription)
+        let didRemoveFile = try await fileAccess.remove(at: url)
+        if didRemoveFile {
+            await postDidChange(for: identifierDescription)
+        }
     }
 
     /// Downsamples and normalizes a selected image without doing ImageIO or JPEG

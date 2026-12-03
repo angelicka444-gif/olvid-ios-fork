@@ -27,6 +27,7 @@ import ObvTypes
 import ObvCrypto
 
 
+@Suite(.serialized)
 struct DiscussionWallpaperStoreTests {
 
     private static let identitiesAsURLs: [URL] = [
