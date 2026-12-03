@@ -3374,17 +3374,6 @@ extension PersistedDiscussion {
 
 extension PersistedDiscussion {
     
-    public override func prepareForDeletion() {
-        // Capture the identifier before Core Data applies cascade-delete rules.
-        // Cleanup itself is deferred until didSave so a rolled-back deletion keeps
-        // its wallpaper.
-        if discussionIdentifierForWallpaperCleanupOnDeletion == nil {
-            discussionIdentifierForWallpaperCleanupOnDeletion =
-                discussionIdentifierOnDeletion ?? (try? self.discussionIdentifier)
-        }
-        super.prepareForDeletion()
-    }
-
     public override func willSave() {
         super.willSave()
         
