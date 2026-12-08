@@ -25,6 +25,11 @@ import ObvTypes
 
 private let maximumWallpaperPixelSize = 2048
 private let maximumWallpaperFileSize = 12 * 1024 * 1024
+private let maximumWallpaperStorageBytes = 200 * 1024 * 1024
+
+private enum WallpaperFileAccessError: Error {
+    case storageLimitExceeded
+}
 
 /// Accept only the normalized JPEGs produced by the image pipeline. This keeps the
 /// on-disk format truthful, rejects corrupt input, and bounds both decoded dimensions
@@ -67,6 +72,20 @@ private actor DiscussionWallpaperFileAccess {
             at: directoryURL,
             withIntermediateDirectories: true)
 
+        let existingFiles = try fileManager.contentsOfDirectory(
+            at: directoryURL,
+            includingPropertiesForKeys: [.fileSizeKey],
+            options: [.skipsHiddenFiles])
+        var existingWallpaperBytes = 0
+        for existingURL in existingFiles where existingURL != fileURL && existingURL.pathExtension.lowercased() == "jpg" {
+            let values = try existingURL.resourceValues(forKeys: [.fileSizeKey])
+            existingWallpaperBytes += values.fileSize ?? 0
+        }
+        guard existingWallpaperBytes <= maximumWallpaperStorageBytes,
+              data.count <= maximumWallpaperStorageBytes - existingWallpaperBytes else {
+            throw WallpaperFileAccessError.storageLimitExceeded
+        }
+
         // Exclude the whole directory before writing the image. This makes the
         // local-only guarantee explicit and avoids silently backing up a wallpaper
         // if setting the resource value on an individual file fails.
@@ -106,9 +125,10 @@ public enum DiscussionWallpaperStore {
     public static let didChangeNotification = Notification.Name("io.olvid.discussionWallpaperDidChange")
     public static let discussionIdentifierUserInfoKey = "discussionIdentifier"
 
-    private enum StoreError: Error {
+    public enum StoreError: Error {
         case applicationSupportDirectoryUnavailable
         case invalidImageData
+        case storageLimitExceeded
     }
 
     private enum ImageSource: Sendable {
@@ -141,7 +161,11 @@ public enum DiscussionWallpaperStore {
 
         let url = fileURL(for: discussionIdentifier, in: directoryURL)
         let identifierDescription = discussionIdentifier.description
-        try await fileAccess.save(data, to: url, in: directoryURL)
+        do {
+            try await fileAccess.save(data, to: url, in: directoryURL)
+        } catch WallpaperFileAccessError.storageLimitExceeded {
+            throw StoreError.storageLimitExceeded
+        }
         await postDidChange(for: identifierDescription)
     }
 

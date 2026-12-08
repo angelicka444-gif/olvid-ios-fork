@@ -905,6 +905,8 @@ private struct DiscussionWallpaperSettingsSection: View {
             currentImage = image
             pendingImage = nil
             pendingJPEGData = nil
+        } catch DiscussionWallpaperStore.StoreError.storageLimitExceeded {
+            errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_STORAGE_LIMIT", comment: "")
         } catch {
             errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_SAVE", comment: "")
         }

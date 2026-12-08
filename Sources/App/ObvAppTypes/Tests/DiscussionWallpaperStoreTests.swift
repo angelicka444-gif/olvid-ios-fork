@@ -148,6 +148,38 @@ struct DiscussionWallpaperStoreTests {
     }
 
     @Test
+    func storeEnforcesGlobalStorageLimit() async throws {
+        let cryptoIds = try Self.makeCryptoIds()
+        let discussion = ObvDiscussionIdentifier.oneToOne(
+            id: ObvContactIdentifier(contactCryptoId: cryptoIds[1], ownedCryptoId: cryptoIds[0]))
+        try await DiscussionWallpaperStore.remove(for: discussion)
+
+        let applicationSupport = try #require(FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask).first)
+        let wallpaperDirectory = applicationSupport.appendingPathComponent(
+            "DiscussionWallpapers",
+            isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: wallpaperDirectory,
+            withIntermediateDirectories: true)
+        let quotaFixtureURL = wallpaperDirectory.appendingPathComponent("quota-fixture-\\(UUID().uuidString).jpg")
+        #expect(FileManager.default.createFile(atPath: quotaFixtureURL.path, contents: Data()))
+        defer { try? FileManager.default.removeItem(at: quotaFixtureURL) }
+        let quotaFixtureHandle = try FileHandle(forWritingTo: quotaFixtureURL)
+        try quotaFixtureHandle.truncate(atOffset: 200 * 1024 * 1024)
+        try quotaFixtureHandle.close()
+
+        do {
+            try await DiscussionWallpaperStore.save(try Self.makeJPEGData(), for: discussion)
+            Issue.record("The store accepted another wallpaper after reaching its global storage limit")
+        } catch DiscussionWallpaperStore.StoreError.storageLimitExceeded {
+            // Existing wallpapers are preserved; the new one is rejected.
+        }
+        #expect(await DiscussionWallpaperStore.loadData(for: discussion) == nil)
+    }
+
+    @Test
     func largeImagesAreDownsampledToTheMaximumPixelSize() async throws {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         guard let context = CGContext(

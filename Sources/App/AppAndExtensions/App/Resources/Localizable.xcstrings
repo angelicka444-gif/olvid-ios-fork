@@ -86098,6 +86098,100 @@
         }
       }
     },
+    "CHAT_BACKGROUND_ERROR_STORAGE_LIMIT" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat-Hintergründe dürfen auf diesem Gerät insgesamt 200 MB belegen. Entferne einige, bevor du ein weiteres hinzufügst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat backgrounds can use up to 200 MB on this device. Remove some before adding another."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los fondos de chat pueden ocupar hasta 200 MB en este dispositivo. Elimina algunos antes de añadir otro."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les arrière-plans de discussion peuvent occuper jusqu’à 200 Mo sur cet appareil. Supprimez-en avant d’en ajouter un autre."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gli sfondi delle chat possono occupare fino a 200 MB su questo dispositivo. Rimuovine alcuni prima di aggiungerne un altro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットの背景はこのデバイスで最大200 MBまで使用できます。新しく追加する前にいくつか削除してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "채팅 배경은 이 기기에서 최대 200MB를 사용할 수 있습니다. 새 배경을 추가하기 전에 일부를 삭제하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tła czatów mogą zajmować na tym urządzeniu maksymalnie 200 MB. Usuń niektóre przed dodaniem kolejnego."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os planos de fundo das conversas podem ocupar até 200 MB neste dispositivo. Remova alguns antes de adicionar outro."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os fundos das conversas podem ocupar até 200 MB neste dispositivo. Remova alguns antes de adicionar outro."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Фоны чатов могут занимать на этом устройстве не более 200 МБ. Удалите несколько, прежде чем добавлять новый."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbet arka planları bu cihazda en fazla 200 MB yer kaplayabilir. Yeni bir tane eklemeden önce bazılarını silin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Фони чатів можуть займати на цьому пристрої не більше 200 МБ. Видаліть кілька, перш ніж додавати новий."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hình nền trò chuyện có thể chiếm tối đa 200 MB trên thiết bị này. Hãy xóa bớt trước khi thêm hình nền mới."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天背景在此设备上最多可占用 200 MB。添加新背景前，请先删除一些。"
+          }
+        }
+      }
+    },
     "CHAT_BACKGROUND_ERROR_SAVE" :     {
       "localizations": {
         "de": {
