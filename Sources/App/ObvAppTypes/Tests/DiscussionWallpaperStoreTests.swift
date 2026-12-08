@@ -18,6 +18,7 @@
  */
 
 import Foundation
+import CryptoKit
 import CoreGraphics
 import ImageIO
 import Testing
@@ -97,11 +98,19 @@ struct DiscussionWallpaperStoreTests {
         let directoryValues = try wallpaperDirectory.resourceValues(forKeys: [.isExcludedFromBackupKey])
         #expect(directoryValues.isExcludedFromBackup == true)
 
+        // Read the file independently of the store actor to verify that the value is
+        // genuinely persisted on disk and can be recovered after process recreation.
+        let identifierDigest = SHA256.hash(data: Data(oneToOne.description.utf8))
+        let filename = identifierDigest.map { String(format: "%02x", Int($0)) }.joined() + ".jpg"
+        let persistedFileURL = wallpaperDirectory.appendingPathComponent(filename)
+        #expect(try Data(contentsOf: persistedFileURL) == firstImage)
+
         try await DiscussionWallpaperStore.remove(for: oneToOne)
         let removedOneToOne = await DiscussionWallpaperStore.loadData(for: oneToOne)
         let retainedGroup = await DiscussionWallpaperStore.loadData(for: groupV1)
         #expect(removedOneToOne == nil)
         #expect(retainedGroup == secondImage)
+        #expect(FileManager.default.fileExists(atPath: persistedFileURL.path) == false)
         try await DiscussionWallpaperStore.remove(for: groupV1)
     }
 
