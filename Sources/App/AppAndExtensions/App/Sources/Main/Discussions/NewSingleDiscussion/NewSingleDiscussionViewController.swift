@@ -881,6 +881,7 @@ extension NewSingleDiscussionViewController {
         guard let discussionIdentifier = try? discussion.discussionIdentifier else {
             wallpaperImageView.image = nil
             wallpaperImageView.isHidden = true
+            wallpaperDimOverlayView.isHidden = true
             return
         }
 
@@ -889,6 +890,7 @@ extension NewSingleDiscussionViewController {
             guard !Task.isCancelled, let self else { return }
             self.wallpaperImageView.image = image
             self.wallpaperImageView.isHidden = image == nil
+            self.wallpaperDimOverlayView.isHidden = image == nil
         }
     }
 
@@ -906,6 +908,7 @@ extension NewSingleDiscussionViewController {
         wallpaperDimOverlayView.translatesAutoresizingMaskIntoConstraints = false
         wallpaperDimOverlayView.backgroundColor = UIColor.black.withAlphaComponent(0.28)
         wallpaperDimOverlayView.isUserInteractionEnabled = false
+        wallpaperDimOverlayView.isHidden = true
         wallpaperBackgroundView.addSubview(wallpaperImageView)
         wallpaperBackgroundView.addSubview(wallpaperDimOverlayView)
         NSLayoutConstraint.activate([
