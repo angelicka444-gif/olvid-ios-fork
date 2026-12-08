@@ -139,19 +139,19 @@ public enum DiscussionWallpaperStore {
     // worker has started. Production callers use the public URL overload above.
     static func makeJPEGData(
         from url: URL,
-        processingDidStart: @escaping @Sendable () -> Void
+        processingDidStart: @escaping @Sendable () async -> Void
     ) async -> Data? {
         await makeJPEGData(from: .url(url), processingDidStart: processingDidStart)
     }
 
     private static func makeJPEGData(
         from input: ImageSource,
-        processingDidStart: (@Sendable () -> Void)?
+        processingDidStart: (@Sendable () async -> Void)?
     ) async -> Data? {
         guard !Task.isCancelled else { return nil }
 
         let processingTask = Task.detached(priority: .userInitiated) { () -> Data? in
-            processingDidStart?()
+            await processingDidStart?()
             guard !Task.isCancelled else { return nil }
 
             let source: CGImageSource?
