@@ -53,6 +53,10 @@ final class NewSingleDiscussionViewController: UIViewController, NSFetchedResult
     static let sectionHeaderElementKind = UICollectionView.elementKindSectionHeader
     private let discussion: PersistedDiscussion
     private var collectionView: DiscussionCollectionView!
+    private let wallpaperBackgroundView = UIView()
+    private let wallpaperImageView = UIImageView()
+    private let wallpaperDimOverlayView = UIView()
+    private var wallpaperLoadingTask: Task<Void, Never>?
     private var dataSource: UICollectionViewDiffableDataSource<Int, NSManagedObjectID>!
     private var frc: NSFetchedResultsController<PersistedMessage>!
     private var currentContentHeight = CGFloat(0)
@@ -472,6 +476,7 @@ final class NewSingleDiscussionViewController: UIViewController, NSFetchedResult
         delegate?.discussionViewWillAppear(self)
         
         registerForNotification()
+        updateDiscussionWallpaper()
 
         // This constraint was *not* set in viewDidLoad. We want to reset it every time the main view will appear
         // Otherwise, it seems that the constraint "disappears" each time another VC is presented over this one.
@@ -642,6 +647,17 @@ final class NewSingleDiscussionViewController: UIViewController, NSFetchedResult
                     await self?.processStatusOfSentFyleMessageJoinDidChange(sentJoinID: sentJoinID, messageID: messageID, discussionID: discussionID)
                 }
             },
+            NotificationCenter.default.addObserver(
+                forName: DiscussionWallpaperStore.didChangeNotification,
+                object: nil,
+                queue: .main) { [weak self] notification in
+                    guard let self,
+                          let changedIdentifier = notification.userInfo?[DiscussionWallpaperStore.discussionIdentifierUserInfoKey] as? String,
+                          changedIdentifier == (try? self.discussion.discussionIdentifier)?.description else {
+                        return
+                    }
+                    self.updateDiscussionWallpaper()
+                },
         ])
         Task {
             await PersistedObvContactIdentity.addObvObserver(self)
@@ -859,11 +875,53 @@ extension NewSingleDiscussionViewController {
     }
     
     
+    private func updateDiscussionWallpaper() {
+        wallpaperLoadingTask?.cancel()
+
+        guard let discussionIdentifier = try? discussion.discussionIdentifier else {
+            wallpaperImageView.image = nil
+            wallpaperImageView.isHidden = true
+            wallpaperDimOverlayView.isHidden = true
+            return
+        }
+
+        wallpaperLoadingTask = Task { [weak self] in
+            let image = await DiscussionWallpaperStore.loadImage(for: discussionIdentifier)
+            guard !Task.isCancelled, let self else { return }
+            self.wallpaperImageView.image = image
+            self.wallpaperImageView.isHidden = image == nil
+            self.wallpaperDimOverlayView.isHidden = image == nil
+        }
+    }
+
+
     private func configureHierarchy() {
         
         collectionView = DiscussionCollectionView(frame: view.bounds, collectionViewLayout: createLayout())
         collectionView.translatesAutoresizingMaskIntoConstraints = false
-        collectionView.backgroundColor = AppTheme.shared.colorScheme.discussionScreenBackground
+        collectionView.backgroundColor = .clear
+        wallpaperBackgroundView.backgroundColor = AppTheme.shared.colorScheme.discussionScreenBackground
+        wallpaperImageView.translatesAutoresizingMaskIntoConstraints = false
+        wallpaperImageView.contentMode = .scaleAspectFill
+        wallpaperImageView.clipsToBounds = true
+        wallpaperImageView.isHidden = true
+        wallpaperDimOverlayView.translatesAutoresizingMaskIntoConstraints = false
+        wallpaperDimOverlayView.backgroundColor = UIColor.black.withAlphaComponent(0.28)
+        wallpaperDimOverlayView.isUserInteractionEnabled = false
+        wallpaperDimOverlayView.isHidden = true
+        wallpaperBackgroundView.addSubview(wallpaperImageView)
+        wallpaperBackgroundView.addSubview(wallpaperDimOverlayView)
+        NSLayoutConstraint.activate([
+            wallpaperImageView.topAnchor.constraint(equalTo: wallpaperBackgroundView.topAnchor),
+            wallpaperImageView.leadingAnchor.constraint(equalTo: wallpaperBackgroundView.leadingAnchor),
+            wallpaperImageView.trailingAnchor.constraint(equalTo: wallpaperBackgroundView.trailingAnchor),
+            wallpaperImageView.bottomAnchor.constraint(equalTo: wallpaperBackgroundView.bottomAnchor),
+            wallpaperDimOverlayView.topAnchor.constraint(equalTo: wallpaperBackgroundView.topAnchor),
+            wallpaperDimOverlayView.leadingAnchor.constraint(equalTo: wallpaperBackgroundView.leadingAnchor),
+            wallpaperDimOverlayView.trailingAnchor.constraint(equalTo: wallpaperBackgroundView.trailingAnchor),
+            wallpaperDimOverlayView.bottomAnchor.constraint(equalTo: wallpaperBackgroundView.bottomAnchor),
+        ])
+        collectionView.backgroundView = wallpaperBackgroundView
         view.addSubview(collectionView)
         collectionView.delaysContentTouches = false
         collectionView.delegate = self

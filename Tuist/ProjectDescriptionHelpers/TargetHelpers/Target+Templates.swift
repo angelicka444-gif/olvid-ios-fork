@@ -414,9 +414,15 @@ extension Target {
             "App/Sources/**/*.xib",
         ]
         
+        // CI can omit this unrelated extension while compiling the main app.
+        let notificationExtensionDependencies: [TargetDependency] =
+            ProcessInfo.processInfo.environment["TUIST_CI_SKIP_NOTIFICATION_SERVICE_EXTENSION"] == "1"
+            ? []
+            : [.target(notificationExtension)]
+
         let internalDependencies: [TargetDependency] = [
             .target(shareExtension),
-            .target(notificationExtension),
+        ] + notificationExtensionDependencies + [
             .target(intentsExtension),
             .Olvid.App.obvAppCoreConstants,
             .Olvid.App.ObvAppInbox.types,
@@ -438,6 +444,7 @@ extension Target {
             .Olvid.App.obvContinuedProcessingTaskManager,
             .Olvid.App.obvSiriReadIntents,
             .Olvid.App.ObvUserNotifications.sounds,
+            .Olvid.App.ObvUserNotifications.creator,
             .Olvid.App.Platform.uiKitAdditions,
             .Olvid.App.Platform.base,
             .Olvid.App.Components.textInputShortcutsResultView,

@@ -224,6 +224,7 @@ public class PersistedDiscussion: NSManagedObject {
     }
     
     private var discussionIdentifierOnDeletion: ObvDiscussionIdentifier?
+    private var discussionIdentifierForWallpaperCleanupOnDeletion: ObvDiscussionIdentifier?
     private var discussionPermanentIDOnDeletion: ObvManagedObjectPermanentID<PersistedDiscussion>?
 
     public var displayPhotoURL: URL? {
@@ -429,6 +430,7 @@ public class PersistedDiscussion: NSManagedObject {
     func deletePersistedDiscussionFromDatabase() throws {
         guard let context = managedObjectContext else { assertionFailure(); throw ObvUICoreDataError.noContext }
         self.discussionIdentifierOnDeletion = try? self.discussionIdentifier
+        self.discussionIdentifierForWallpaperCleanupOnDeletion = self.discussionIdentifierOnDeletion
         self.discussionPermanentIDOnDeletion = self.discussionPermanentID
         context.delete(self)
     }
@@ -3402,6 +3404,7 @@ extension PersistedDiscussion {
         defer {
             changedKeys.removeAll()
             discussionPermanentIDOnDeletion = nil
+            discussionIdentifierForWallpaperCleanupOnDeletion = nil
             isInsertedWhileRestoringSyncSnapshot = false
         }
         
@@ -3449,6 +3452,16 @@ extension PersistedDiscussion {
         }
         
         if isDeleted {
+            if let wallpaperIdentifier = discussionIdentifierForWallpaperCleanupOnDeletion {
+                Task {
+                    do {
+                        try await DiscussionWallpaperStore.remove(for: wallpaperIdentifier)
+                    } catch {
+                        Self.logger.error("Could not remove wallpaper for a deleted discussion: \(error)")
+                    }
+                }
+            }
+
             if let discussionIdentifier = self.discussionIdentifierOnDeletion {
                 Task { await PersistedDiscussion.observersHolder.aPersistedDiscussionWasDeleted(discussionIdentifier: discussionIdentifier) }
             } else {

@@ -19,6 +19,7 @@
 
 import SwiftUI
 import UIKit
+import ObvAppTypes
 // For `OSSignposter`, which puts the entry on Instruments' Points of Interest track — see ``SingleDiscussionCellsListView/theEntryInInstruments``.
 import OSLog
 
@@ -52,6 +53,39 @@ import OSLog
 ///
 /// **iOS 18**, decided 2026-08-24: every iPhone that runs 17 runs 18, so supporting 17 buys no device and had already cost the composition bar's attachment
 /// panel its animation.
+private struct ConversationWallpaperBackground: View {
+
+    let imageData: Data?
+    @State private var image: UIImage?
+
+    var body: some View {
+        GeometryReader { geometry in
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
+                    .overlay(Color.black.opacity(0.28))
+            } else {
+                Color.clear
+            }
+        }
+        .task(id: imageData) {
+            guard let imageData else {
+                image = nil
+                return
+            }
+            let decodedImage = await DiscussionWallpaperStore.makeUIImage(from: imageData)
+            guard !Task.isCancelled else { return }
+            image = decodedImage
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+
 @available(iOS 18.0, *)
 struct SingleDiscussionCellsListView: View {
 
@@ -83,6 +117,8 @@ struct SingleDiscussionCellsListView: View {
     /// discussion: it stays anchored above the first of these still present, and what changes underneath is which messages the set holds — one more when a message
     /// arrives, none at all once the reader replies.
     let newMessages: SingleDiscussionView.Model.NewMessages?
+
+    let wallpaperData: Data?
 
     /// What the discussion says about itself, above everything — see `SingleDiscussionView.InitialValues.sentenceSayingTheDiscussionIsEndToEndEncrypted`. Drawn as a
     /// fixed first row, outside the `ForEach`, which is what makes "before every message" true by construction rather than by ordering.
@@ -1673,6 +1709,10 @@ struct SingleDiscussionCellsListView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(wallpaperData == nil ? .visible : .hidden)
+        .background {
+            ConversationWallpaperBackground(imageData: wallpaperData)
+        }
         // No room between two sections, which would otherwise move every message below a section's first one.
         .listSectionSpacing(0)
         // What turns the ticks on. **A constant binding on purpose**: the mode belongs to the screen above, which enters and leaves it from the

@@ -53,7 +53,7 @@ final class ReceivedMessageCell: UICollectionViewCell, CellWithMessage, MessageC
     override init(frame: CGRect) {
         super.init(frame: frame)
         self.automaticallyUpdatesContentConfiguration = false
-        backgroundColor = AppTheme.shared.colorScheme.discussionScreenBackground
+        backgroundColor = .clear
         
         //On Catalyst, we're adding an hover gesture recognizer
         if ObvMessengerConstants.targetEnvironmentIsMacCatalyst {

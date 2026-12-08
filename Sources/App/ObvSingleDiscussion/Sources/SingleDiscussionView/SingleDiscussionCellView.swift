@@ -830,6 +830,7 @@ let singleDiscussionCellViewDataSourceForPreviews = SingleDiscussionCellViewData
         initialCellModels: [:],
         // As the setting is on by default, so a preview shows what a reader gets.
         newMessages: nil,
+        wallpaperData: nil,
         sentenceSayingTheDiscussionIsEndToEndEncrypted: nil,
         dataSource: singleDiscussionCellViewDataSourceForPreviews,
         actions: singleDiscussionCellViewDataSourceForPreviews,
