@@ -39,6 +39,28 @@ struct DiscussionWallpaperStoreTests {
         }
     }
 
+    private static func makeJPEGData(width: Int = 16, height: Int = 16) throws -> Data {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let context = try #require(CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let image = try #require(context.makeImage())
+        let output = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(
+            output,
+            "public.jpeg" as CFString,
+            1,
+            nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        #expect(CGImageDestinationFinalize(destination))
+        return output as Data
+    }
+
     @Test
     func wallpapersAreIsolatedPersistedAndRemovedPerDiscussion() async throws {
         let cryptoIds = try Self.makeCryptoIds()
@@ -55,8 +77,8 @@ struct DiscussionWallpaperStoreTests {
         try? await DiscussionWallpaperStore.remove(for: oneToOne)
         try? await DiscussionWallpaperStore.remove(for: groupV1)
 
-        let firstImage = Data([0xFF, 0xD8, 0xFF, 0x01])
-        let secondImage = Data([0xFF, 0xD8, 0xFF, 0x02])
+        let firstImage = try Self.makeJPEGData(width: 16, height: 16)
+        let secondImage = try Self.makeJPEGData(width: 24, height: 18)
 
         try await DiscussionWallpaperStore.save(firstImage, for: oneToOne)
         try await DiscussionWallpaperStore.save(secondImage, for: groupV1)
@@ -81,6 +103,30 @@ struct DiscussionWallpaperStoreTests {
         #expect(removedOneToOne == nil)
         #expect(retainedGroup == secondImage)
         try await DiscussionWallpaperStore.remove(for: groupV1)
+    }
+
+    @Test
+    func storeRejectsCorruptAndOversizedWallpaperData() async throws {
+        let cryptoIds = try Self.makeCryptoIds()
+        let discussion = ObvDiscussionIdentifier.oneToOne(
+            id: ObvContactIdentifier(contactCryptoId: cryptoIds[1], ownedCryptoId: cryptoIds[0]))
+        try await DiscussionWallpaperStore.remove(for: discussion)
+
+        do {
+            try await DiscussionWallpaperStore.save(Data([0xFF, 0xD8, 0xFF, 0x01]), for: discussion)
+            Issue.record("The store accepted an invalid JPEG")
+        } catch {
+            // Invalid input must be rejected before any file is written.
+        }
+        #expect(await DiscussionWallpaperStore.loadData(for: discussion) == nil)
+
+        do {
+            try await DiscussionWallpaperStore.save(Data(repeating: 0, count: 12 * 1024 * 1024 + 1), for: discussion)
+            Issue.record("The store accepted an oversized wallpaper")
+        } catch {
+            // The file-size limit is enforced before ImageIO decodes the input.
+        }
+        #expect(await DiscussionWallpaperStore.loadData(for: discussion) == nil)
     }
 
     @Test

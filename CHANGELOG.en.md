@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Set a custom, device-only photo background for each discussion.
+
 ## [4.5.1 (1003)] - 2026-11-03
 
 - A new Suggestions screen in your contacts lets you invite someone in a single swipe. It gathers pending introductions, invitations you received and the members of your groups who are not yet your contacts: swipe a card right to accept or invite, left to ignore.

@@ -23,6 +23,37 @@ import ImageIO
 import UIKit
 import ObvTypes
 
+private let maximumWallpaperPixelSize = 2048
+private let maximumWallpaperFileSize = 12 * 1024 * 1024
+
+/// Accept only the normalized JPEGs produced by the image pipeline. This keeps the
+/// on-disk format truthful, rejects corrupt input, and bounds both decoded dimensions
+/// and stored bytes even if another caller uses the store directly.
+private func isValidWallpaperJPEG(_ data: Data) -> Bool {
+    guard !data.isEmpty,
+          data.count <= maximumWallpaperFileSize,
+          let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let sourceType = CGImageSourceGetType(source),
+          CFEqual(sourceType, "public.jpeg" as CFString),
+          CGImageSourceGetCount(source) > 0,
+          let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          let width = properties[kCGImagePropertyPixelWidth] as? Int,
+          let height = properties[kCGImagePropertyPixelHeight] as? Int,
+          width > 0,
+          height > 0,
+          width <= maximumWallpaperPixelSize,
+          height <= maximumWallpaperPixelSize else {
+        return false
+    }
+
+    let thumbnailOptions: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceThumbnailMaxPixelSize: maximumWallpaperPixelSize,
+        kCGImageSourceShouldCacheImmediately: true,
+    ]
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary) != nil
+}
+
 
 private actor DiscussionWallpaperFileAccess {
 
@@ -77,6 +108,7 @@ public enum DiscussionWallpaperStore {
 
     private enum StoreError: Error {
         case applicationSupportDirectoryUnavailable
+        case invalidImageData
     }
 
     private enum ImageSource: Sendable {
@@ -100,6 +132,9 @@ public enum DiscussionWallpaperStore {
     }
 
     public static func save(_ data: Data, for discussionIdentifier: ObvDiscussionIdentifier) async throws {
+        guard isValidWallpaperJPEG(data) else {
+            throw StoreError.invalidImageData
+        }
         guard let directoryURL = wallpaperDirectoryURL() else {
             throw StoreError.applicationSupportDirectoryUnavailable
         }

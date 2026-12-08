@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Définition d’une photo d’arrière-plan propre à chaque discussion, stockée uniquement sur l’appareil.
+
 ## [4.5.1 (1003)] - 2026-11-03
 
 - Un nouvel écran Suggestions de vos contacts vous permet d'inviter quelqu'un d'un simple glissement. Il rassemble les mises en relation en attente, les invitations que vous avez reçues et les membres de vos groupes qui ne sont pas encore vos contacts : faites glisser une carte vers la droite pour accepter ou inviter, vers la gauche pour ignorer.
