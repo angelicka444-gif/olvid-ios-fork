@@ -156,7 +156,7 @@ struct ContactsSuggestionsOnboardingView: View {
                         .accessibilityHidden(true)
                 }
                 .scaleEffect(cardScale)
-                .rotationEffect(.degrees(-5.0 * (1.0 - Double(progress))), anchor: .bottom)
+                .rotationEffect(.degrees(-5 * (1 - progress)), anchor: .bottom)
                 .offset(x: -12 * (1 - progress))
         }
         .opacity(firstStateOpacity)
