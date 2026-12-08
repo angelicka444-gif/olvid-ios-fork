@@ -55,6 +55,7 @@ final class NewSingleDiscussionViewController: UIViewController, NSFetchedResult
     private var collectionView: DiscussionCollectionView!
     private let wallpaperBackgroundView = UIView()
     private let wallpaperImageView = UIImageView()
+    private let wallpaperDimOverlayView = UIView()
     private var wallpaperLoadingTask: Task<Void, Never>?
     private var dataSource: UICollectionViewDiffableDataSource<Int, NSManagedObjectID>!
     private var frc: NSFetchedResultsController<PersistedMessage>!
@@ -901,14 +902,21 @@ extension NewSingleDiscussionViewController {
         wallpaperImageView.translatesAutoresizingMaskIntoConstraints = false
         wallpaperImageView.contentMode = .scaleAspectFill
         wallpaperImageView.clipsToBounds = true
-        wallpaperImageView.alpha = 0.30
         wallpaperImageView.isHidden = true
+        wallpaperDimOverlayView.translatesAutoresizingMaskIntoConstraints = false
+        wallpaperDimOverlayView.backgroundColor = UIColor.black.withAlphaComponent(0.28)
+        wallpaperDimOverlayView.isUserInteractionEnabled = false
         wallpaperBackgroundView.addSubview(wallpaperImageView)
+        wallpaperBackgroundView.addSubview(wallpaperDimOverlayView)
         NSLayoutConstraint.activate([
             wallpaperImageView.topAnchor.constraint(equalTo: wallpaperBackgroundView.topAnchor),
             wallpaperImageView.leadingAnchor.constraint(equalTo: wallpaperBackgroundView.leadingAnchor),
             wallpaperImageView.trailingAnchor.constraint(equalTo: wallpaperBackgroundView.trailingAnchor),
             wallpaperImageView.bottomAnchor.constraint(equalTo: wallpaperBackgroundView.bottomAnchor),
+            wallpaperDimOverlayView.topAnchor.constraint(equalTo: wallpaperBackgroundView.topAnchor),
+            wallpaperDimOverlayView.leadingAnchor.constraint(equalTo: wallpaperBackgroundView.leadingAnchor),
+            wallpaperDimOverlayView.trailingAnchor.constraint(equalTo: wallpaperBackgroundView.trailingAnchor),
+            wallpaperDimOverlayView.bottomAnchor.constraint(equalTo: wallpaperBackgroundView.bottomAnchor),
         ])
         collectionView.backgroundView = wallpaperBackgroundView
         view.addSubview(collectionView)
