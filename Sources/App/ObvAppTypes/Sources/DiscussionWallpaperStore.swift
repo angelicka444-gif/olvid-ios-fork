@@ -100,7 +100,7 @@ private struct SendableWallpaperCGImage: @unchecked Sendable {
 public enum DiscussionWallpaperStore {
 
     private static let directoryName = "DiscussionWallpapers"
-    private static let maximumPixelSize = 2048
+    private static let maximumPixelSize = maximumWallpaperPixelSize
     private static let fileAccess = DiscussionWallpaperFileAccess()
 
     public static let didChangeNotification = Notification.Name("io.olvid.discussionWallpaperDidChange")
@@ -152,9 +152,26 @@ public enum DiscussionWallpaperStore {
 
         let url = fileURL(for: discussionIdentifier, in: directoryURL)
         let identifierDescription = discussionIdentifier.description
-        let didRemoveFile = try await fileAccess.remove(at: url)
-        if didRemoveFile {
-            await postDidChange(for: identifierDescription)
+        var lastError: Error?
+
+        // Filesystem deletion can fail transiently (for example while another system
+        // operation is touching the file). Retry before reporting a failed cleanup.
+        for attempt in 0..<3 {
+            do {
+                let didRemoveFile = try await fileAccess.remove(at: url)
+                if didRemoveFile {
+                    await postDidChange(for: identifierDescription)
+                }
+                return
+            } catch {
+                lastError = error
+                guard attempt < 2 else { break }
+                try await Task.sleep(nanoseconds: UInt64(attempt + 1) * 150_000_000)
+            }
+        }
+
+        if let lastError {
+            throw lastError
         }
     }
 

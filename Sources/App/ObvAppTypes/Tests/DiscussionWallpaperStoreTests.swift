@@ -127,6 +127,15 @@ struct DiscussionWallpaperStoreTests {
             // The file-size limit is enforced before ImageIO decodes the input.
         }
         #expect(await DiscussionWallpaperStore.loadData(for: discussion) == nil)
+
+        let fullResolutionImage = try Self.makeJPEGData(width: 3840, height: 2160)
+        do {
+            try await DiscussionWallpaperStore.save(fullResolutionImage, for: discussion)
+            Issue.record("The store accepted an image larger than the normalized pixel limit")
+        } catch {
+            // Full-resolution originals must pass through the downsampling pipeline.
+        }
+        #expect(await DiscussionWallpaperStore.loadData(for: discussion) == nil)
     }
 
     @Test
