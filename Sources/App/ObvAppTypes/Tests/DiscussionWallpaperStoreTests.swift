@@ -216,18 +216,20 @@ struct DiscussionWallpaperStoreTests {
         try (input as Data).write(to: sourceURL, options: .atomic)
         defer { try? FileManager.default.removeItem(at: sourceURL) }
 
-        let workerStarted = DispatchSemaphore(value: 0)
+        let workerStarted = AsyncStream<Void>.makeStream()
         let allowWorkerToContinue = DispatchSemaphore(value: 0)
         let task = Task {
             await DiscussionWallpaperStore.makeJPEGData(from: sourceURL) {
-                workerStarted.signal()
+                workerStarted.continuation.yield(())
                 allowWorkerToContinue.wait()
             }
         }
 
-        guard workerStarted.wait(timeout: .now() + 5) == .success else {
+        var workerStartIterator = workerStarted.stream.makeAsyncIterator()
+        guard await workerStartIterator.next() != nil else {
             task.cancel()
             allowWorkerToContinue.signal()
+            workerStarted.continuation.finish()
             Issue.record("The image-processing worker did not start")
             _ = await task.value
             return
@@ -235,6 +237,7 @@ struct DiscussionWallpaperStoreTests {
 
         task.cancel()
         allowWorkerToContinue.signal()
+        workerStarted.continuation.finish()
         #expect(await task.value == nil)
     }
 
