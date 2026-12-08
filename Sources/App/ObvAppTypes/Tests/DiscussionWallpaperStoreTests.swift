@@ -99,7 +99,7 @@ struct DiscussionWallpaperStoreTests {
         #expect(directoryValues.isExcludedFromBackup == true)
 
         // Read the file independently of the store actor to verify that the value is
-        // genuinely persisted on disk and can be recovered after process recreation.
+        // genuinely persisted on disk rather than merely cached by the store.
         let identifierDigest = SHA256.hash(data: Data(oneToOne.description.utf8))
         let filename = identifierDigest.map { String(format: "%02x", Int($0)) }.joined() + ".jpg"
         let persistedFileURL = wallpaperDirectory.appendingPathComponent(filename)
