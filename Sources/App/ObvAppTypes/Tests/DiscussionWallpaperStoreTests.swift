@@ -19,7 +19,6 @@
 
 import Foundation
 import CoreGraphics
-import Dispatch
 import ImageIO
 import Testing
 @testable import ObvAppTypes
@@ -217,27 +216,30 @@ struct DiscussionWallpaperStoreTests {
         defer { try? FileManager.default.removeItem(at: sourceURL) }
 
         let workerStarted = AsyncStream<Void>.makeStream()
-        let allowWorkerToContinue = DispatchSemaphore(value: 0)
+        let allowWorkerToContinue = AsyncStream<Void>.makeStream()
         let task = Task {
             await DiscussionWallpaperStore.makeJPEGData(from: sourceURL) {
                 workerStarted.continuation.yield(())
-                allowWorkerToContinue.wait()
+                var iterator = allowWorkerToContinue.stream.makeAsyncIterator()
+                _ = await iterator.next()
             }
         }
 
         var workerStartIterator = workerStarted.stream.makeAsyncIterator()
         guard await workerStartIterator.next() != nil else {
             task.cancel()
-            allowWorkerToContinue.signal()
+            allowWorkerToContinue.continuation.yield(())
             workerStarted.continuation.finish()
+            allowWorkerToContinue.continuation.finish()
             Issue.record("The image-processing worker did not start")
             _ = await task.value
             return
         }
 
         task.cancel()
-        allowWorkerToContinue.signal()
+        allowWorkerToContinue.continuation.yield(())
         workerStarted.continuation.finish()
+        allowWorkerToContinue.continuation.finish()
         #expect(await task.value == nil)
     }
 
