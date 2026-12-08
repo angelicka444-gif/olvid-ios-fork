@@ -19,9 +19,14 @@
 
 import CoreData
 import Combine
+import CoreTransferable
+import ImageIO
 import OSLog
-import ObvUI
+import PhotosUI
+import UIKit
+import UniformTypeIdentifiers
 import SwiftUI
+import ObvUI
 import ObvUICoreData
 import ObvSystemIcon
 import ObvSettings
@@ -80,6 +85,7 @@ final class DiscussionExpirationSettingsViewModel: ObservableObject {
     @Published private(set) var localConfigurationInViewContext: PersistedDiscussionLocalConfiguration
     private(set) var sharedConfigurationInScratchViewContext: PersistedDiscussionSharedConfiguration
     private let ownedIdentityInViewContext: PersistedObvOwnedIdentity
+    let discussionIdentifier: ObvDiscussionIdentifier?
     @Published var changed: Bool // This allows to "force" the refresh of the view
     @Published var showConfirmationMessageBeforeSavingSharedConfig = false
 
@@ -92,9 +98,11 @@ final class DiscussionExpirationSettingsViewModel: ObservableObject {
         }
         self.sharedConfigurationInScratchViewContext = sharedConfigurationInScratchViewContext
         self.localConfigurationInViewContext = localConfigurationInViewContext
-        guard let _ownedIdentity = sharedConfigurationInScratchViewContext.discussion?.ownedIdentity else {
+        guard let discussion = sharedConfigurationInScratchViewContext.discussion,
+              let _ownedIdentity = discussion.ownedIdentity else {
             return nil
         }
+        self.discussionIdentifier = try? discussion.discussionIdentifier
         self.ownedIdentityInViewContext = _ownedIdentity
         self.changed = false
         redrawWhenWhatIsShownChangesElsewhere()
@@ -320,6 +328,7 @@ struct DiscussionExpirationSettingsWrapperView: View {
     var body: some View {
         DiscussionExpirationSettingsView(
             changed: $model.changed,
+            discussionIdentifier: model.discussionIdentifier,
             readOnce: ValueWithBinding(sharedConfiguration, \.readOnce) { value, _ in
                 sharedConfiguration.setReadOnce(model: model, to: value)
             },
@@ -381,6 +390,7 @@ struct DiscussionExpirationSettingsWrapperView: View {
 fileprivate struct DiscussionExpirationSettingsView: View {
 
     @Binding var changed: Bool
+    let discussionIdentifier: ObvDiscussionIdentifier?
     let readOnce: ValueWithBinding<PersistedDiscussionSharedConfiguration, Bool>
     let autoRead: ValueWithBinding<PersistedDiscussionLocalConfiguration, OptionalBoolType>
     let visibilityDurationOption: ValueWithBinding<PersistedDiscussionSharedConfiguration, TimeInterval?>
@@ -429,6 +439,9 @@ fileprivate struct DiscussionExpirationSettingsView: View {
     var body: some View {
         NavigationView {
             Form {
+                if let discussionIdentifier {
+                    DiscussionWallpaperSettingsSection(discussionIdentifier: discussionIdentifier)
+                }
                 /* LOCAL SETTINGS */
                 Group {
                     Section(footer: muteNotificationsFooter) {
@@ -702,6 +715,239 @@ fileprivate struct DiscussionExpirationSettingsView: View {
 
 
 
+private final class WallpaperPhotoFile: Transferable, @unchecked Sendable {
+
+    let url: URL
+
+    init(url: URL) {
+        self.url = url
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { received in
+            let fileExtension = received.file.pathExtension.isEmpty ? "image" : received.file.pathExtension
+            let destination = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString)
+                .appendingPathExtension(fileExtension)
+            do {
+                try FileManager.default.copyItem(at: received.file, to: destination)
+                try FileManager.default.setAttributes(
+                    [.protectionKey: FileProtectionType.complete],
+                    ofItemAtPath: destination.path)
+                return WallpaperPhotoFile(url: destination)
+            } catch {
+                try? FileManager.default.removeItem(at: destination)
+                throw error
+            }
+        }
+    }
+}
+
+
+private struct DiscussionWallpaperSettingsSection: View {
+
+    let discussionIdentifier: ObvDiscussionIdentifier
+
+    @State private var selectedPhoto: PhotosPickerItem? = nil
+    @State private var currentImage: UIImage? = nil
+    @State private var pendingImage: UIImage? = nil
+    @State private var pendingJPEGData: Data? = nil
+    @State private var isSaving = false
+    @State private var wallpaperRevision = 0
+    @State private var errorMessage: String? = nil
+
+    var body: some View {
+        Section {
+            if let pendingImage {
+                VStack(alignment: .leading, spacing: 10) {
+                    Image(uiImage: pendingImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 180)
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .accessibilityLabel(Text("CHAT_BACKGROUND_CURRENT_IMAGE"))
+
+                    HStack {
+                        Button(CommonString.Word.Update) {
+                            Task { await applyPendingWallpaper() }
+                        }
+                        .disabled(isSaving || pendingJPEGData == nil)
+
+                        Button(role: .cancel, action: discardPendingWallpaper) {
+                            Text(CommonString.Word.Discard)
+                        }
+                        .disabled(isSaving)
+                    }
+                }
+            } else if let currentImage {
+                Image(uiImage: currentImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 150)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .accessibilityLabel(Text("CHAT_BACKGROUND_CURRENT_IMAGE"))
+            }
+
+            PhotosPicker(selection: $selectedPhoto, matching: .images) {
+                Label(currentImage == nil ? LocalizedStringKey("CHAT_BACKGROUND_CHOOSE") : LocalizedStringKey("CHAT_BACKGROUND_CHANGE"),
+                      systemImage: "photo")
+            }
+            .disabled(isSaving)
+
+            if currentImage != nil {
+                Button(role: .destructive, action: removeWallpaper) {
+                    Label("CHAT_BACKGROUND_RESTORE", systemImage: "trash")
+                }
+                .disabled(isSaving)
+            }
+        } header: {
+            Text("CHAT_APPEARANCE")
+        } footer: {
+            Text("CHAT_BACKGROUND_LOCAL_ONLY")
+        }
+        .task {
+            await loadCurrentWallpaper()
+        }
+        .task(id: selectedPhoto) {
+            guard let selectedPhoto else { return }
+            await prepareWallpaperPreview(from: selectedPhoto)
+        }
+        .alert("CHAT_BACKGROUND_ERROR_TITLE", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } })) {
+                Button("OK", role: .cancel) { errorMessage = nil }
+            } message: {
+                Text(errorMessage ?? NSLocalizedString("CHAT_BACKGROUND_ERROR_UNREADABLE", comment: ""))
+            }
+    }
+
+    @MainActor
+    private func loadCurrentWallpaper() async {
+        let revisionAtStart = wallpaperRevision
+        let image = await DiscussionWallpaperStore.loadImage(for: discussionIdentifier)
+        guard !Task.isCancelled, revisionAtStart == wallpaperRevision else { return }
+        currentImage = image
+    }
+
+    @MainActor
+    private func prepareWallpaperPreview(from selection: PhotosPickerItem) async {
+        pendingImage = nil
+        pendingJPEGData = nil
+
+        let selectedFile: WallpaperPhotoFile?
+        do {
+            // FileRepresentation avoids loading the entire original photo into Data.
+            selectedFile = try await selection.loadTransferable(type: WallpaperPhotoFile.self)
+        } catch {
+            guard !Task.isCancelled else {
+                clearSelectionIfCurrent(selection)
+                return
+            }
+            errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_UNREADABLE", comment: "")
+            clearSelectionIfCurrent(selection)
+            return
+        }
+
+        guard let selectedFile else {
+            guard !Task.isCancelled else {
+                clearSelectionIfCurrent(selection)
+                return
+            }
+            errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_UNREADABLE", comment: "")
+            clearSelectionIfCurrent(selection)
+            return
+        }
+
+        // WallpaperPhotoFile removes its copied temporary file when this method releases it.
+        guard !Task.isCancelled,
+              let jpegData = await DiscussionWallpaperStore.makeJPEGData(from: selectedFile.url),
+              !Task.isCancelled,
+              let image = await DiscussionWallpaperStore.makeUIImage(from: jpegData),
+              !Task.isCancelled else {
+            guard !Task.isCancelled else {
+                clearSelectionIfCurrent(selection)
+                return
+            }
+            errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_UNREADABLE", comment: "")
+            clearSelectionIfCurrent(selection)
+            return
+        }
+
+        // Importing only prepares a preview. The current wallpaper remains untouched
+        // until the user explicitly confirms the change.
+        pendingJPEGData = jpegData
+        pendingImage = image
+        clearSelectionIfCurrent(selection)
+    }
+
+    @MainActor
+    private func applyPendingWallpaper() async {
+        guard !isSaving,
+              let jpegData = pendingJPEGData,
+              let image = pendingImage else {
+            return
+        }
+
+        isSaving = true
+        defer { isSaving = false }
+
+        do {
+            try await DiscussionWallpaperStore.save(jpegData, for: discussionIdentifier)
+            wallpaperRevision += 1
+            currentImage = image
+            pendingImage = nil
+            pendingJPEGData = nil
+        } catch {
+            errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_SAVE", comment: "")
+        }
+    }
+
+    private func discardPendingWallpaper() {
+        selectedPhoto = nil
+        pendingImage = nil
+        pendingJPEGData = nil
+    }
+
+    private func clearSelectionIfCurrent(_ selection: PhotosPickerItem) {
+        if selectedPhoto == selection {
+            selectedPhoto = nil
+        }
+    }
+
+    @MainActor
+    private func removeWallpaper() {
+        guard !isSaving else { return }
+
+        // Do not allow reset to race an in-flight save. The save operation is
+        // disabled while applying, and an uncommitted preview can be discarded.
+        selectedPhoto = nil
+        pendingImage = nil
+        pendingJPEGData = nil
+        isSaving = true
+
+        Task { @MainActor in
+            defer { isSaving = false }
+            do {
+                try await DiscussionWallpaperStore.remove(for: discussionIdentifier)
+                wallpaperRevision += 1
+                currentImage = nil
+            } catch {
+                errorMessage = NSLocalizedString("CHAT_BACKGROUND_ERROR_SAVE", comment: "")
+            }
+        }
+    }
+
+}
+
+
 /// The two emojis this discussion may override: the one behind the composition bar's button, and the one a **double tap** sends.
 ///
 /// **One section with two rows**, and the second is the new one. They are neighbours because they are the same kind of choice made twice, and because a reader who
@@ -795,6 +1041,7 @@ struct DiscussionExpirationSettingsView_Previews: PreviewProvider {
         Group {
             DiscussionExpirationSettingsView(
                 changed: .constant(false),
+                discussionIdentifier: nil,
                 readOnce: ValueWithBinding(constant: false),
                 autoRead: ValueWithBinding(constant: .falseValue),
                 visibilityDurationOption: ValueWithBinding(constant: nil),
@@ -816,6 +1063,7 @@ struct DiscussionExpirationSettingsView_Previews: PreviewProvider {
                 dismissAction: { _ in })
             DiscussionExpirationSettingsView(
                 changed: .constant(false),
+                discussionIdentifier: nil,
                 readOnce: ValueWithBinding(constant: true),
                 autoRead: ValueWithBinding(constant: .falseValue),
                 visibilityDurationOption: ValueWithBinding(constant: .init(hours: 1)),
